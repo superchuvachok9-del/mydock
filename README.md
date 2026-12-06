@@ -1,38 +1,35 @@
-# NOVA Dock
+# ROOMCRAFT
 
-A lightweight, native-feeling application dock for Windows 10 and 11, built with Rust and Slint.
+A simple, precise web-based 3D builder for furniture, objects and spaces.
 
-## Current status
+## Product direction
 
-**Phase 2 — native application identity and icon rendering**
+ROOMCRAFT is designed for everyday makers, not professional CAD users. It combines a calm, minimal interface with real-world dimensions and a flexible part-based workflow.
 
-- [x] Rust + Slint desktop shell
-- [x] Read shortcuts from the legacy Windows taskbar pinned-items folder when present
-- [x] Enumerate visible top-level application windows
-- [x] Identify running apps from their executable path instead of their window title
-- [x] Extract native Windows application icons through the Windows Shell
-- [x] Use friendly application names for common apps
-- [x] Merge a running app with its pinned shortcut when their app identity matches
-- [x] Resize the Dock to its content and allow horizontal scrolling when it reaches the screen edge
-- [ ] Read all modern Windows 11 taskbar pins
-- [ ] Replace the temporary refresh timer with WinEvent hooks
-- [ ] Robust app identity and multi-window grouping
-- [ ] Context menus, pin/unpin and user-managed favorites
-- [ ] Persisted appearance and icon customization
+### Core principles
 
-## Build
+- Real-world dimensions with millimeter and centimeter display.
+- Build any object from individual geometric parts.
+- Keep the interface approachable and uncluttered.
+- Make dimensions, placement and relationships between parts explicit.
+- Grow from object modeling into furniture, rooms and apartment planning.
 
-Install stable Rust and the Visual C++ build tools, then run:
+## Technology
 
-```powershell
-cargo run
+- React + TypeScript + Vite
+- Three.js via React Three Fiber
+- Drei for viewport controls and helpers
+- Zustand planned for shared editor state
+
+## Run locally
+
+```bash
+npm install
+npm run dev
 ```
 
-The Windows integration currently reads legacy taskbar shortcut files when available and discovers visible application windows. Windows 11 may store taskbar pins outside that legacy folder, so this version cannot yet guarantee that every pinned taskbar item is discovered. Running applications are discovered independently and should still appear with their executable's native icon and a friendly name where a mapping is available.
+## Current foundation
 
-The Dock refreshes its list periodically for now. Event-driven window tracking, grouping multiple windows of one app, and full taskbar integration are still planned. The Windows taskbar remains enabled; NOVA Dock does not change shell settings or hide Explorer.
+The first scaffold includes a 3D viewport, primitive creation (box, sphere, cylinder), object selection, a scene list, editable dimensions and positions, and mm/cm display switching.
 
-## Documentation
-
-- [Architecture](docs/architecture.md)
-- [Performance budget](docs/performance-budget.md)
+This is an early foundation, not a finished modeling tool. Saving, undo/redo, snapping, measurement tools, materials library, furniture workflows and room planning are planned next.
