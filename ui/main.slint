@@ -1,18 +1,29 @@
 export component DockIcon inherits Rectangle {
     in property <string> symbol;
     in property <color> accent;
+    in property <color> tile;
 
-    width: 60px;
-    height: 60px;
-    background: #ffffff12;
-    border-radius: 16px;
+    width: 68px;
+    height: 68px;
+    background: tile;
+    border-radius: 20px;
     border-width: 1px;
-    border-color: #ffffff14;
+    border-color: #ffffff18;
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: #ffffff12;
+        border-radius: 1px;
+    }
 
     Text {
         text: symbol;
         color: accent;
-        font-size: 30px;
+        font-size: 31px;
+        font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -20,36 +31,37 @@ export component DockIcon inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "NOVA Dock";
-    width: 620px;
-    height: 104px;
+    width: 780px;
+    height: 116px;
     no-frame: true;
     always-on-top: true;
     background: transparent;
 
     Rectangle {
-        x: 10px;
+        x: 8px;
         y: 8px;
-        width: parent.width - 20px;
+        width: parent.width - 16px;
         height: parent.height - 16px;
-        background: #171a24e8;
-        border-radius: 24px;
+        background: #171a24f0;
+        border-radius: 28px;
         border-width: 1px;
         border-color: #ffffff20;
 
         HorizontalLayout {
             alignment: center;
-            spacing: 12px;
+            spacing: 13px;
             padding-left: 18px;
             padding-right: 18px;
             padding-top: 12px;
             padding-bottom: 12px;
 
-            DockIcon { symbol: "⌂"; accent: #8ca9ff; }
-            DockIcon { symbol: "◉"; accent: #f0a36b; }
-            DockIcon { symbol: "▣"; accent: #70c9a4; }
-            DockIcon { symbol: "◆"; accent: #b49aff; }
-            DockIcon { symbol: "♫"; accent: #f18eaa; }
-            DockIcon { symbol: "⚙"; accent: #aab4c8; }
+            DockIcon { symbol: "⊞"; accent: #8eb2ff; tile: #292f40; }
+            DockIcon { symbol: "▤"; accent: #f3c27b; tile: #39312d; }
+            DockIcon { symbol: "◉"; accent: #83d6bd; tile: #293a3a; }
+            DockIcon { symbol: "♫"; accent: #f39ab8; tile: #3a2d3b; }
+            DockIcon { symbol: "◆"; accent: #b7a0ff; tile: #342f46; }
+            DockIcon { symbol: "⌘"; accent: #a9c5e8; tile: #2d3745; }
+            DockIcon { symbol: "⚙"; accent: #c1c9d8; tile: #343945; }
         }
     }
 }
