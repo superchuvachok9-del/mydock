@@ -4,7 +4,9 @@ mod windows;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use slint::{ComponentHandle, Image, ModelRc, PhysicalSize, SharedString, Timer, TimerMode, VecModel};
+use slint::{
+    ComponentHandle, Image, ModelRc, PhysicalSize, SharedString, Timer, TimerMode, VecModel,
+};
 
 slint::include_modules!();
 
@@ -47,25 +49,29 @@ fn main() -> Result<(), slint::PlatformError> {
         let refresh_window = window.as_weak();
         let refresh_entries = entries.clone();
         let timer = Timer::default();
-        timer.start(TimerMode::Repeated, Duration::from_millis(1200), move || {
-            let next_entries = windows::collect_dock_entries();
-            let titles = next_entries
-                .iter()
-                .map(|entry| SharedString::from(entry.title.as_str()))
-                .collect::<Vec<_>>();
-            let icons = next_entries
-                .iter()
-                .map(|entry| entry.icon.clone())
-                .collect::<Vec<Image>>();
+        timer.start(
+            TimerMode::Repeated,
+            Duration::from_millis(1200),
+            move || {
+                let next_entries = windows::collect_dock_entries();
+                let titles = next_entries
+                    .iter()
+                    .map(|entry| SharedString::from(entry.title.as_str()))
+                    .collect::<Vec<_>>();
+                let icons = next_entries
+                    .iter()
+                    .map(|entry| entry.icon.clone())
+                    .collect::<Vec<Image>>();
 
-            *refresh_entries.borrow_mut() = next_entries;
-            if let Some(refresh_window) = refresh_window.upgrade() {
-                let item_count = titles.len();
-                refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
-                refresh_window.set_app_icons(ModelRc::new(VecModel::from(icons)));
-                position_dock(&refresh_window, item_count);
-            }
-        });
+                *refresh_entries.borrow_mut() = next_entries;
+                if let Some(refresh_window) = refresh_window.upgrade() {
+                    let item_count = titles.len();
+                    refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
+                    refresh_window.set_app_icons(ModelRc::new(VecModel::from(icons)));
+                    position_dock(&refresh_window, item_count);
+                }
+            },
+        );
 
         // Keep the refresh timer alive for the lifetime of the UI event loop.
         std::mem::forget(timer);
