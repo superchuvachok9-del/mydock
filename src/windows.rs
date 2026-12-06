@@ -4,25 +4,23 @@ use std::{
     process::Command,
 };
 
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+
 #[derive(Clone, Debug)]
 pub struct DockEntry {
     pub title: String,
-    pub symbol: String,
+    pub app_key: String,
+    pub icon: Image,
     pub hwnd: isize,
     pub shortcut: Option<PathBuf>,
 }
 
 impl DockEntry {
-    fn from_title(title: String, hwnd: isize, shortcut: Option<PathBuf>) -> Self {
-        let symbol = title
-            .chars()
-            .find(|character| character.is_alphanumeric())
-            .map(|character| character.to_uppercase().to_string())
-            .unwrap_or_else(|| "•".to_string());
-
+    fn new(title: String, app_key: String, icon: Image, hwnd: isize, shortcut: Option<PathBuf>) -> Self {
         Self {
             title,
-            symbol,
+            app_key,
+            icon,
             hwnd,
             shortcut,
         }
@@ -35,13 +33,7 @@ pub fn collect_dock_entries() -> Vec<DockEntry> {
     #[cfg(target_os = "windows")]
     {
         for window in visible_windows() {
-            let duplicate = entries.iter().any(|entry| {
-                let pinned = normalize(&entry.title);
-                let running = normalize(&window.title);
-                pinned == running || pinned.contains(&running) || running.contains(&pinned)
-            });
-
-            if !duplicate {
+            if !entries.iter().any(|entry| entry.app_key == window.app_key) {
                 entries.push(window);
             }
         }
@@ -86,11 +78,16 @@ fn pinned_shortcuts() -> Vec<DockEntry> {
     shortcuts
         .into_iter()
         .filter_map(|path| {
-            let title = path.file_stem()?.to_string_lossy().trim().to_string();
-            if title.is_empty() {
+            let stem = path.file_stem()?.to_string_lossy().trim().to_string();
+            if stem.is_empty() {
                 return None;
             }
-            Some(DockEntry::from_title(title, 0, Some(path)))
+
+            let app_key = canonical_app_key(&stem);
+            let title = friendly_app_name(&stem);
+            let icon = icon_for_path(&path);
+
+            Some(DockEntry::new(title, app_key, icon, 0, Some(path)))
         })
         .collect()
 }
@@ -101,6 +98,208 @@ fn normalize(value: &str) -> String {
         .filter(|character| character.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+fn canonical_app_key(value: &str) -> String {
+    let normalized = normalize(value);
+    let compact = normalized.trim_end_matches("exe");
+
+    match compact {
+        "chrome" | "googlechrome" => "chrome".to_string(),
+        "brave" | "bravebrowser" => "brave".to_string(),
+        "msedge" | "microsoftedge" => "msedge".to_string(),
+        "firefox" | "mozilla firefox" => "firefox".to_string(),
+        "telegram" | "telegramdesktop" => "telegram".to_string(),
+        "explorer" | "fileexplorer" => "explorer".to_string(),
+        "code" | "visualstudiocode" => "code".to_string(),
+        "spotify" => "spotify".to_string(),
+        "discord" => "discord".to_string(),
+        "steam" => "steam".to_string(),
+        "yandexmusic" | "music" => "yandexmusic".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn friendly_app_name(value: &str) -> String {
+    let key = canonical_app_key(value);
+    match key.as_str() {
+        "chrome" => "Google Chrome".to_string(),
+        "brave" => "Brave".to_string(),
+        "msedge" => "Microsoft Edge".to_string(),
+        "firefox" => "Firefox".to_string(),
+        "telegram" => "Telegram".to_string(),
+        "explorer" => "File Explorer".to_string(),
+        "code" => "Visual Studio Code".to_string(),
+        "spotify" => "Spotify".to_string(),
+        "discord" => "Discord".to_string(),
+        "steam" => "Steam".to_string(),
+        "yandexmusic" => "Яндекс Музыка".to_string(),
+        "settings" | "systemsettings" => "Settings".to_string(),
+        _ => {
+            let without_extension = value.strip_suffix(".exe").unwrap_or(value);
+            let mut chars = without_extension.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => "Application".to_string(),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn process_executable(process_id: u32) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Threading::{
+        CloseHandle, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
+    if process.is_null() {
+        return None;
+    }
+
+    let mut buffer = vec![0u16; 32_768];
+    let mut length = buffer.len() as u32;
+    let succeeded = unsafe {
+        QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) != 0
+    };
+    unsafe { CloseHandle(process) };
+
+    if !succeeded || length == 0 {
+        return None;
+    }
+
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buffer[..length as usize],
+    )))
+}
+
+#[cfg(target_os = "windows")]
+fn icon_for_path(path: &Path) -> Image {
+    use std::{ffi::c_void, mem::{size_of, zeroed}, ptr::null_mut, slice};
+
+    use windows_sys::Win32::{
+        Graphics::Gdi::{
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, DrawIconEx, GetDC,
+            ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+            DI_NORMAL,
+        },
+        UI::{
+            Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON},
+            WindowsAndMessaging::DestroyIcon,
+        },
+    };
+
+    const ICON_SIZE: i32 = 32;
+    let mut wide_path = path.as_os_str().to_string_lossy().encode_utf16().collect::<Vec<_>>();
+    wide_path.push(0);
+
+    let mut file_info: SHFILEINFOW = unsafe { zeroed() };
+    let result = unsafe {
+        SHGetFileInfoW(
+            wide_path.as_ptr(),
+            0,
+            &mut file_info,
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
+    };
+    if result == 0 || file_info.hIcon.is_null() {
+        return Image::default();
+    }
+
+    let screen_dc = unsafe { GetDC(null_mut()) };
+    if screen_dc.is_null() {
+        unsafe { DestroyIcon(file_info.hIcon) };
+        return Image::default();
+    }
+
+    let memory_dc = unsafe { CreateCompatibleDC(screen_dc) };
+    if memory_dc.is_null() {
+        unsafe {
+            ReleaseDC(null_mut(), screen_dc);
+            DestroyIcon(file_info.hIcon);
+        }
+        return Image::default();
+    }
+
+    let mut bitmap_info: BITMAPINFO = unsafe { zeroed() };
+    bitmap_info.bmiHeader = BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: ICON_SIZE,
+        biHeight: -ICON_SIZE,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..unsafe { zeroed() }
+    };
+
+    let mut pixels: *mut c_void = null_mut();
+    let bitmap = unsafe {
+        CreateDIBSection(
+            screen_dc,
+            &bitmap_info,
+            DIB_RGB_COLORS,
+            &mut pixels,
+            null_mut(),
+            0,
+        )
+    };
+
+    if bitmap.is_null() || pixels.is_null() {
+        unsafe {
+            DeleteDC(memory_dc);
+            ReleaseDC(null_mut(), screen_dc);
+            DestroyIcon(file_info.hIcon);
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+        }
+        return Image::default();
+    }
+
+    let previous = unsafe { SelectObject(memory_dc, bitmap) };
+    unsafe {
+        DrawIconEx(
+            memory_dc,
+            0,
+            0,
+            file_info.hIcon,
+            ICON_SIZE,
+            ICON_SIZE,
+            0,
+            null_mut(),
+            DI_NORMAL,
+        );
+    }
+
+    let source = unsafe { slice::from_raw_parts(pixels.cast::<u8>(), (ICON_SIZE * ICON_SIZE * 4) as usize) };
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(ICON_SIZE as u32, ICON_SIZE as u32);
+    let destination = buffer.make_mut_bytes();
+    for (src, dst) in source.chunks_exact(4).zip(destination.chunks_exact_mut(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = if src[3] == 0 && (src[0] | src[1] | src[2]) != 0 {
+            255
+        } else {
+            src[3]
+        };
+    }
+
+    unsafe {
+        SelectObject(memory_dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(memory_dc);
+        ReleaseDC(null_mut(), screen_dc);
+        DestroyIcon(file_info.hIcon);
+    }
+
+    Image::from_rgba8(buffer)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn icon_for_path(_path: &Path) -> Image {
+    Image::default()
 }
 
 #[cfg(target_os = "windows")]
@@ -134,21 +333,23 @@ fn visible_windows() -> Vec<DockEntry> {
             return 1;
         }
 
-        let mut buffer = vec![0u16; (length + 1) as usize];
-        let copied = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+        let mut title_buffer = vec![0u16; (length + 1) as usize];
+        let copied = unsafe {
+            GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32)
+        };
         if copied <= 0 {
             return 1;
         }
 
-        let title = String::from_utf16_lossy(&buffer[..copied as usize])
+        let window_title = String::from_utf16_lossy(&title_buffer[..copied as usize])
             .trim()
             .to_string();
-        if title.is_empty() {
+        if window_title.is_empty() {
             return 1;
         }
 
-        let lower = title.to_lowercase();
-        if lower == "nova dock" || lower == "program manager" {
+        let normalized_title = normalize(&window_title);
+        if normalized_title == "novadock" || normalized_title == "programmanager" {
             return 1;
         }
 
@@ -158,9 +359,24 @@ fn visible_windows() -> Vec<DockEntry> {
             return 1;
         }
 
-        context
-            .windows
-            .push(DockEntry::from_title(title, hwnd as isize, None));
+        let Some(executable) = process_executable(process_id) else {
+            return 1;
+        };
+        let Some(stem) = executable.file_stem().and_then(|value| value.to_str()) else {
+            return 1;
+        };
+
+        let app_key = canonical_app_key(stem);
+        let title = friendly_app_name(stem);
+        let icon = icon_for_path(&executable);
+
+        context.windows.push(DockEntry::new(
+            title,
+            app_key,
+            icon,
+            hwnd as isize,
+            None,
+        ));
         1
     }
 
