@@ -1,67 +1,88 @@
 component DockIcon inherits Rectangle {
-    in property <string> symbol;
-    in property <color> accent;
-    in property <color> tile;
+    in property <image> icon;
+    property <bool> hovered: area.has-hover;
 
-    width: 68px;
-    height: 68px;
-    background: tile;
-    border-radius: 20px;
-    border-width: 1px;
-    border-color: #ffffff18;
+    width: hovered ? 88px : 76px;
+    height: hovered ? 88px : 76px;
+    background: transparent;
 
-    Rectangle {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: 1px;
-        background: #ffffff12;
-        border-radius: 1px;
+    animate width, height {
+        duration: 170ms;
+        easing: ease-out;
     }
 
-    Text {
-        text: symbol;
-        color: accent;
-        font-size: 31px;
-        font-weight: 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Image {
+        x: 0px;
+        y: hovered ? -7px : 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.icon;
+        image-fit: contain;
+
+        animate y {
+            duration: 170ms;
+            easing: ease-out;
+        }
+    }
+
+    area := TouchArea {
+        width: parent.width;
+        height: parent.height;
     }
 }
 
 export component MainWindow inherits Window {
     title: "NOVA Dock";
-    width: 780px;
-    height: 116px;
+    width: 850px;
+    height: 136px;
     no-frame: true;
     always-on-top: true;
     background: transparent;
+
+    // Soft shadow underneath the floating glass surface.
+    Rectangle {
+        x: 8px;
+        y: 17px;
+        width: parent.width - 16px;
+        height: parent.height - 25px;
+        background: #00000048;
+        border-radius: 34px;
+    }
 
     Rectangle {
         x: 8px;
         y: 8px;
         width: parent.width - 16px;
-        height: parent.height - 16px;
-        background: #171a24f0;
-        border-radius: 28px;
+        height: parent.height - 24px;
+        background: #242331c8;
+        border-radius: 34px;
         border-width: 1px;
-        border-color: #ffffff20;
+        border-color: #ffffff30;
+
+        Rectangle {
+            x: 2px;
+            y: 1px;
+            width: parent.width - 4px;
+            height: 1px;
+            background: #ffffff28;
+            border-radius: 1px;
+        }
 
         HorizontalLayout {
             alignment: center;
-            spacing: 13px;
-            padding-left: 18px;
-            padding-right: 18px;
-            padding-top: 12px;
-            padding-bottom: 12px;
+            spacing: 12px;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 15px;
+            padding-bottom: 15px;
 
-            DockIcon { symbol: "⊞"; accent: #8eb2ff; tile: #292f40; }
-            DockIcon { symbol: "▤"; accent: #f3c27b; tile: #39312d; }
-            DockIcon { symbol: "◉"; accent: #83d6bd; tile: #293a3a; }
-            DockIcon { symbol: "♫"; accent: #f39ab8; tile: #3a2d3b; }
-            DockIcon { symbol: "◆"; accent: #b7a0ff; tile: #342f46; }
-            DockIcon { symbol: "⌘"; accent: #a9c5e8; tile: #2d3745; }
-            DockIcon { symbol: "⚙"; accent: #c1c9d8; tile: #343945; }
+            DockIcon { icon: @image-url("../assets/icons/finder.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/brave.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/telegram.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/godot.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/music.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/photos.svg"); }
+            DockIcon { icon: @image-url("../assets/icons/settings.svg"); }
         }
     }
 }
