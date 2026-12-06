@@ -154,8 +154,11 @@ fn friendly_app_name(value: &str) -> String {
 
 #[cfg(target_os = "windows")]
 fn process_executable(process_id: u32) -> Option<PathBuf> {
-    use windows_sys::Win32::System::Threading::{
-        CloseHandle, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        },
     };
 
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
@@ -189,12 +192,12 @@ fn icon_for_path(path: &Path) -> Image {
 
     use windows_sys::Win32::{
         Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DI_NORMAL,
-            DIB_RGB_COLORS, DeleteDC, DeleteObject, DrawIconEx, GetDC, ReleaseDC, SelectObject,
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+            DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
         },
         UI::{
             Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW},
-            WindowsAndMessaging::DestroyIcon,
+            WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx},
         },
     };
 
