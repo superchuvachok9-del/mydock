@@ -1,6 +1,5 @@
 use std::{
-    env,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -109,8 +108,8 @@ fn visible_windows() -> Vec<DockEntry> {
     use windows_sys::Win32::{
         Foundation::{BOOL, HWND, LPARAM},
         UI::WindowsAndMessaging::{
-            EnumWindows, GetForegroundWindow, GetWindow, GetWindowTextW,
-            GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+            EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
+            GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
         },
     };
 
@@ -122,7 +121,8 @@ fn visible_windows() -> Vec<DockEntry> {
     unsafe extern "system" fn collect(hwnd: HWND, parameter: LPARAM) -> BOOL {
         let context = unsafe { &mut *(parameter as *mut EnumContext) };
 
-        if unsafe { IsWindowVisible(hwnd) } == 0 || !unsafe { GetWindow(hwnd, GW_OWNER) }.is_null() {
+        if unsafe { IsWindowVisible(hwnd) } == 0 || !unsafe { GetWindow(hwnd, GW_OWNER) }.is_null()
+        {
             return 1;
         }
 
@@ -155,7 +155,9 @@ fn visible_windows() -> Vec<DockEntry> {
             return 1;
         }
 
-        context.windows.push(DockEntry::from_title(title, hwnd as isize, None));
+        context
+            .windows
+            .push(DockEntry::from_title(title, hwnd as isize, None));
         1
     }
 
@@ -169,7 +171,11 @@ fn visible_windows() -> Vec<DockEntry> {
     }
 
     context.windows.sort_by_key(|entry| {
-        if entry.hwnd == context.foreground { 0 } else { 1 }
+        if entry.hwnd == context.foreground {
+            0
+        } else {
+            1
+        }
     });
 
     context.windows
@@ -184,7 +190,7 @@ pub fn activate_entry(entry: &DockEntry) {
     #[cfg(target_os = "windows")]
     if entry.hwnd != 0 {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetForegroundWindow, ShowWindow, SW_RESTORE,
+            SW_RESTORE, SetForegroundWindow, ShowWindow,
         };
 
         let hwnd = entry.hwnd as windows_sys::Win32::Foundation::HWND;
