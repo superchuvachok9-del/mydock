@@ -7,7 +7,7 @@ license = "MIT"
 build = "build.rs"
 
 [dependencies]
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "compat-1-18"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
