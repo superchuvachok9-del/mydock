@@ -11,10 +11,11 @@ fn position_dock(window: &MainWindow) {
     let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
 
-    let dock_width = 850;
-    let dock_height = 136;
+    let dock_width = 610;
+    let dock_height = 108;
     let x = (screen_width - dock_width) / 2;
-    let y = screen_height - dock_height - 48;
+    // Keep only a small breathing gap below the dock.
+    let y = screen_height - dock_height - 12;
 
     window
         .window()
