@@ -1,0 +1,55 @@
+export component MainWindow inherits Window {
+    title: "NOVA Dock";
+    width: 620px;
+    height: 104px;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+
+    Rectangle {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        height: parent.height - 16px;
+        background: #171a24e8;
+        border-radius: 24px;
+        border-width: 1px;
+        border-color: #ffffff20;
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+
+            DockIcon { symbol: "⌂"; accent: #8ca9ff; }
+            DockIcon { symbol: "◉"; accent: #f0a36b; }
+            DockIcon { symbol: "▣"; accent: #70c9a4; }
+            DockIcon { symbol: "◆"; accent: #b49aff; }
+            DockIcon { symbol: "♫"; accent: #f18eaa; }
+            DockIcon { symbol: "⚙"; accent: #aab4c8; }
+        }
+    }
+}
+
+component DockIcon inherits Rectangle {
+    in property <string> symbol;
+    in property <color> accent;
+
+    width:  sixty-px;
+    height: 60px;
+    background: #ffffff12;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    Text {
+        text: symbol;
+        color: accent;
+        font-size: 30px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
