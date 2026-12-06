@@ -1,0 +1,19 @@
+[package]
+name = "nova-dock"
+version = "0.1.0"
+edition = "2024"
+description = "A lightweight, customizable application dock for Windows"
+license = "MIT"
+build = "build.rs"
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
