@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber'
 import { Grid, OrbitControls } from '@react-three/drei'
 import {
   Box, CircleHelp, Cylinder, Eye, FolderOpen, Grid3X3, Layers3,
-  Maximize2, Minus, MousePointer2, Plus, Redo2, Rotate3D, Save,
+  Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Save,
   Settings2, Shapes, Undo2, X,
 } from 'lucide-react'
 import * as THREE from 'three'
