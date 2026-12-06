@@ -448,5 +448,10 @@ pub fn activate_entry(entry: &DockEntry) {
             ShowWindow(hwnd, SW_RESTORE);
             SetForegroundWindow(hwnd);
         }
+        return;
+    }
+
+    if let Some(shortcut) = &entry.shortcut {
+        let _ = Command::new("explorer.exe").arg(shortcut).spawn();
     }
 }
