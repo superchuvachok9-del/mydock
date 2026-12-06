@@ -109,10 +109,10 @@ fn visible_windows() -> Vec<DockEntry> {
         core::BOOL,
         Win32::{
             Foundation::{HWND, LPARAM},
-        UI::WindowsAndMessaging::{
-            EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
-            GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        },
+            UI::WindowsAndMessaging::{
+                EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
+                GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+            },
         },
     };
 
