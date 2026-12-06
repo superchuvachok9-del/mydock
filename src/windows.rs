@@ -13,6 +13,8 @@ pub struct DockEntry {
     pub icon: Image,
     pub hwnd: isize,
     pub shortcut: Option<PathBuf>,
+    pub running: bool,
+    pub active: bool,
 }
 
 impl DockEntry {
@@ -22,6 +24,8 @@ impl DockEntry {
         icon: Image,
         hwnd: isize,
         shortcut: Option<PathBuf>,
+        running: bool,
+        active: bool,
     ) -> Self {
         Self {
             title,
@@ -29,6 +33,8 @@ impl DockEntry {
             icon,
             hwnd,
             shortcut,
+            running,
+            active,
         }
     }
 }
@@ -39,7 +45,13 @@ pub fn collect_dock_entries() -> Vec<DockEntry> {
     #[cfg(target_os = "windows")]
     {
         for window in visible_windows() {
-            if !entries.iter().any(|entry| entry.app_key == window.app_key) {
+            if let Some(pinned) = entries.iter_mut().find(|entry| entry.app_key == window.app_key) {
+                pinned.running = true;
+                if window.active || pinned.hwnd == 0 {
+                    pinned.hwnd = window.hwnd;
+                    pinned.active = window.active;
+                }
+            } else {
                 entries.push(window);
             }
         }
@@ -93,7 +105,7 @@ fn pinned_shortcuts() -> Vec<DockEntry> {
             let title = friendly_app_name(&stem);
             let icon = icon_for_path(&path);
 
-            Some(DockEntry::new(title, app_key, icon, 0, Some(path)))
+            Some(DockEntry::new(title, app_key, icon, 0, Some(path), false, false))
         })
         .collect()
 }
@@ -386,9 +398,16 @@ fn visible_windows() -> Vec<DockEntry> {
         let title = friendly_app_name(stem);
         let icon = icon_for_path(&executable);
 
-        context
-            .windows
-            .push(DockEntry::new(title, app_key, icon, hwnd as isize, None));
+        let active = hwnd as isize == context.foreground;
+        context.windows.push(DockEntry::new(
+            title,
+            app_key,
+            icon,
+            hwnd as isize,
+            None,
+            true,
+            active,
+        ));
         1
     }
 
