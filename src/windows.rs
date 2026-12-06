@@ -36,6 +36,11 @@ impl DockEntry {
             running,
             active,
         }
+        return;
+    }
+
+    if let Some(shortcut) = &entry.shortcut {
+        let _ = Command::new("explorer.exe").arg(shortcut).spawn();
     }
 }
 
@@ -432,11 +437,6 @@ fn visible_windows() -> Vec<DockEntry> {
 }
 
 pub fn activate_entry(entry: &DockEntry) {
-    if let Some(shortcut) = &entry.shortcut {
-        let _ = Command::new("explorer.exe").arg(shortcut).spawn();
-        return;
-    }
-
     #[cfg(target_os = "windows")]
     if entry.hwnd != 0 {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
