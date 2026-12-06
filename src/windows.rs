@@ -106,7 +106,6 @@ fn normalize(value: &str) -> String {
 #[cfg(target_os = "windows")]
 fn visible_windows() -> Vec<DockEntry> {
     use windows_sys::{
-        core::BOOL,
         Win32::{
             Foundation::{HWND, LPARAM},
             UI::WindowsAndMessaging::{
@@ -114,6 +113,7 @@ fn visible_windows() -> Vec<DockEntry> {
                 GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
             },
         },
+        core::BOOL,
     };
 
     struct EnumContext {
