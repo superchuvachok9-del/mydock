@@ -45,7 +45,10 @@ pub fn collect_dock_entries() -> Vec<DockEntry> {
     #[cfg(target_os = "windows")]
     {
         for window in visible_windows() {
-            if let Some(pinned) = entries.iter_mut().find(|entry| entry.app_key == window.app_key) {
+            if let Some(pinned) = entries
+                .iter_mut()
+                .find(|entry| entry.app_key == window.app_key)
+            {
                 pinned.running = true;
                 if window.active || pinned.hwnd == 0 {
                     pinned.hwnd = window.hwnd;
@@ -105,7 +108,15 @@ fn pinned_shortcuts() -> Vec<DockEntry> {
             let title = friendly_app_name(&stem);
             let icon = icon_for_path(&path);
 
-            Some(DockEntry::new(title, app_key, icon, 0, Some(path), false, false))
+            Some(DockEntry::new(
+                title,
+                app_key,
+                icon,
+                0,
+                Some(path),
+                false,
+                false,
+            ))
         })
         .collect()
 }
