@@ -1,3 +1,23 @@
+export component DockIcon inherits Rectangle {
+    in property <string> symbol;
+    in property <color> accent;
+
+    width: 60px;
+    height: 60px;
+    background: #ffffff12;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    Text {
+        text: symbol;
+        color: accent;
+        font-size: 30px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "NOVA Dock";
     width: 620px;
@@ -31,25 +51,5 @@ export component MainWindow inherits Window {
             DockIcon { symbol: "♫"; accent: #f18eaa; }
             DockIcon { symbol: "⚙"; accent: #aab4c8; }
         }
-    }
-}
-
-component DockIcon inherits Rectangle {
-    in property <string> symbol;
-    in property <color> accent;
-
-    width: 60px;
-    height: 60px;
-    background: #ffffff12;
-    border-radius: 16px;
-    border-width: 1px;
-    border-color: #ffffff14;
-
-    Text {
-        text: symbol;
-        color: accent;
-        font-size: 30px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
     }
 }
