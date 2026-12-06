@@ -4,22 +4,26 @@ mod windows;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, PhysicalSize, SharedString, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
 #[cfg(target_os = "windows")]
-fn position_dock(window: &MainWindow) {
+fn position_dock(window: &MainWindow, item_count: usize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 
-    let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(320);
+    let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(240);
+    let dock_height = 104;
+    let desired_width = (item_count as i32 * 68 + 40).max(280);
+    let dock_width = desired_width.min(screen_width - 24);
 
-    let dock_width = 470;
-    let dock_height = 82;
+    window
+        .window()
+        .set_size(PhysicalSize::new(dock_width as u32, dock_height as u32));
+
     let x = (screen_width - dock_width) / 2;
-    let y = screen_height - dock_height - 4;
-
+    let y = screen_height - dock_height - 8;
     window
         .window()
         .set_position(slint::PhysicalPosition::new(x, y));
@@ -27,9 +31,6 @@ fn position_dock(window: &MainWindow) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
-
-    #[cfg(target_os = "windows")]
-    position_dock(&window);
 
     #[cfg(target_os = "windows")]
     {
@@ -46,21 +47,23 @@ fn main() -> Result<(), slint::PlatformError> {
         let refresh_window = window.as_weak();
         let refresh_entries = entries.clone();
         let timer = Timer::default();
-        timer.start(TimerMode::Repeated, Duration::from_millis(900), move || {
+        timer.start(TimerMode::Repeated, Duration::from_millis(1200), move || {
             let next_entries = windows::collect_dock_entries();
             let titles = next_entries
                 .iter()
                 .map(|entry| SharedString::from(entry.title.as_str()))
                 .collect::<Vec<_>>();
-            let symbols = next_entries
+            let icons = next_entries
                 .iter()
-                .map(|entry| SharedString::from(entry.symbol.as_str()))
-                .collect::<Vec<_>>();
+                .map(|entry| entry.icon.clone())
+                .collect::<Vec<Image>>();
 
             *refresh_entries.borrow_mut() = next_entries;
             if let Some(refresh_window) = refresh_window.upgrade() {
+                let item_count = titles.len();
                 refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
-                refresh_window.set_app_symbols(ModelRc::new(VecModel::from(symbols)));
+                refresh_window.set_app_icons(ModelRc::new(VecModel::from(icons)));
+                position_dock(&refresh_window, item_count);
             }
         });
 
