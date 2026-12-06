@@ -2,25 +2,20 @@ component DockIcon inherits Rectangle {
     in property <image> icon;
     property <bool> hovered: area.has-hover;
 
-    width: hovered ? 88px : 76px;
-    height: hovered ? 88px : 76px;
+    width: 66px;
+    height: 72px;
     background: transparent;
 
-    animate width, height {
-        duration: 170ms;
-        easing: ease-out;
-    }
-
     Image {
-        x: 0px;
-        y: hovered ? -7px : 0px;
-        width: parent.width;
-        height: parent.height;
+        x: (parent.width - (hovered ? 66px : 56px)) / 2;
+        y: hovered ? 0px : 6px;
+        width: hovered ? 66px : 56px;
+        height: hovered ? 66px : 56px;
         source: root.icon;
         image-fit: contain;
 
-        animate y {
-            duration: 170ms;
+        animate x, y, width, height {
+            duration: 150ms;
             easing: ease-out;
         }
     }
@@ -33,48 +28,50 @@ component DockIcon inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "NOVA Dock";
-    width: 850px;
-    height: 136px;
+    width: 610px;
+    height: 108px;
     no-frame: true;
     always-on-top: true;
     background: transparent;
 
-    // Soft shadow underneath the floating glass surface.
+    // A restrained shadow keeps the dock separated from the desktop.
     Rectangle {
         x: 8px;
         y: 17px;
         width: parent.width - 16px;
-        height: parent.height - 25px;
-        background: #00000048;
-        border-radius: 34px;
+        height: 82px;
+        background: #00000030;
+        border-radius: 27px;
     }
 
+    // Neutral translucent glass tint. Native desktop blur is a separate
+    // Windows integration step and is intentionally not simulated here.
     Rectangle {
         x: 8px;
         y: 8px;
         width: parent.width - 16px;
-        height: parent.height - 24px;
-        background: #242331c8;
-        border-radius: 34px;
+        height: 82px;
+        background: #5557629a;
+        border-radius: 27px;
         border-width: 1px;
-        border-color: #ffffff30;
+        border-color: #ffffff38;
 
         Rectangle {
             x: 2px;
             y: 1px;
             width: parent.width - 4px;
             height: 1px;
-            background: #ffffff28;
+            background: #ffffff30;
             border-radius: 1px;
         }
 
         HorizontalLayout {
             alignment: center;
-            spacing: 12px;
-            padding-left: 24px;
-            padding-right: 24px;
-            padding-top: 15px;
-            padding-bottom: 15px;
+            spacing: 7px;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 5px;
+            padding-bottom: 5px;
 
             DockIcon { icon: @image-url("../assets/icons/finder.svg"); }
             DockIcon { icon: @image-url("../assets/icons/brave.svg"); }
