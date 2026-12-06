@@ -124,20 +124,16 @@ export default function App() {
     setParts(next)
   }
   const undo = () => {
-    setHistory(current => {
-      if (!current.past.length) return current
-      const previous = current.past[current.past.length - 1]
-      setParts(partsNow => previous)
-      return { past: current.past.slice(0, -1), future: [...current.future, parts] }
-    })
+    if (!history.past.length) return
+    const previous = history.past[history.past.length - 1]
+    setParts(previous)
+    setHistory({ past: history.past.slice(0, -1), future: [...history.future, parts] })
   }
   const redo = () => {
-    setHistory(current => {
-      if (!current.future.length) return current
-      const next = current.future[current.future.length - 1]
-      setParts(next)
-      return { past: [...current.past, parts], future: current.future.slice(0, -1) }
-    })
+    if (!history.future.length) return
+    const next = history.future[history.future.length - 1]
+    setParts(next)
+    setHistory({ past: [...history.past, parts], future: history.future.slice(0, -1) })
   }
 
   const addPart = (type: ShapeType) => {
