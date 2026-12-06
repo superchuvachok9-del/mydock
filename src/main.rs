@@ -11,11 +11,10 @@ fn position_dock(window: &MainWindow) {
     let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
 
-    // Keep a comfortable gap above the Windows taskbar.
-    let dock_width = 780;
-    let dock_height = 116;
+    let dock_width = 850;
+    let dock_height = 136;
     let x = (screen_width - dock_width) / 2;
-    let y = screen_height - dock_height - 54;
+    let y = screen_height - dock_height - 48;
 
     window
         .window()
