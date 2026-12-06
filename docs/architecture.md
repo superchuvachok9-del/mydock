@@ -11,10 +11,10 @@ Smart Hide is intentionally out of scope for the initial version. The dock remai
 - **Rust** for application logic and Windows integration.
 - **Slint** for declarative UI and animation.
 - **Winit** for the initial desktop window/event-loop backend.
-- **FemtoVG with WGPU** as the initial accelerated renderer candidate.
+- **FemtoVG with OpenGL** as the initial renderer, because transparent WGPU windows on Windows require an explicitly selected Direct3D backend. The OpenGL path is the first transparency candidate and must still be validated on the user's GPU/driver.
 - **Windows APIs** for shell integration, application launching, icon extraction, monitor/DPI information, and running-window tracking.
 
-Slint is a starting point, not an irreversible commitment. Transparent-window behavior, animation quality, memory footprint, GPU activity, and compatibility on Windows 10/11 must be validated in a real build. If the framework prevents reliable dock behavior, the windowing/rendering layer can be replaced while keeping the Rust application core.
+Slint is a starting point, not an irreversible commitment. Transparent-window behavior, animation quality, memory footprint, GPU activity, and compatibility on Windows 10/11 must be validated in a real build. The dock is initially positioned at the bottom-center of the primary display with a safe gap above the Windows taskbar. If the framework prevents reliable dock behavior, the windowing/rendering layer can be replaced while keeping the Rust application core.
 
 ## Planned modules
 
