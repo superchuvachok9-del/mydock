@@ -2,38 +2,31 @@
 
 A lightweight, native-feeling application dock for Windows 10 and 11, built with Rust.
 
-NOVA Dock aims to provide a polished macOS-inspired dock without the overhead of a browser-based desktop shell.
-
 ## Current status
 
-**Phase 0 — foundation and rendering prototype**
+**Phase 1 — first Windows application discovery**
 
-- [x] Repository and project direction established
-- [x] Initial Rust + Slint application scaffold
-- [ ] Verify Windows build in GitHub Actions
-- [ ] Native Windows window integration
-- [ ] Real application shortcuts and icon extraction
-- [ ] Running-window indicators and taskbar integration
-
-## Design goals
-
-- Rust-first implementation
-- No Electron or embedded Chromium runtime
-- Event-driven behavior; no permanent polling loops
-- Cached icons and metadata
-- Idle CPU usage as close to zero as practical
-- Measure memory and GPU usage instead of assuming Rust guarantees low overhead
-- Never hide or modify the Windows taskbar until the replacement is reliable and recoverable
+- [x] Rust + Slint desktop shell
+- [x] Read shortcuts from the legacy Windows taskbar pinned-items folder when present
+- [x] Enumerate visible top-level application windows
+- [x] Activate a running window by clicking its Dock item
+- [x] Launch a discovered pinned shortcut
+- [ ] Resolve real application icons and modern Windows 11 pin sources
+- [ ] Replace the temporary refresh timer with WinEvent hooks
+- [ ] Robust app identity and multi-window grouping
+- [ ] Full taskbar integration and context menus
 
 ## Build
 
-Install the stable Rust toolchain, then run:
+Install stable Rust, then run:
 
 ```powershell
 cargo run
 ```
 
-The visual prototype uses Slint with its Winit backend and FemtoVG renderer. It currently includes sample SVG app icons, a translucent floating dock surface, and animated icon magnification on hover. Native backdrop blur and real Windows app-icon discovery remain future integration work.
+The current Windows integration is an early functional prototype. It reads legacy taskbar shortcut files when available and refreshes the visible-window list periodically. Windows 11 may store taskbar pins outside that legacy folder, so an empty pinned list does not mean Windows has no pinned applications. The dock uses letter tiles until native icon extraction is implemented.
+
+The Windows taskbar remains enabled. NOVA Dock does not change shell settings or hide Explorer.
 
 ## Documentation
 
