@@ -11,30 +11,25 @@ Smart Hide is intentionally out of scope for the initial version. The dock remai
 - **Rust** for application logic and Windows integration.
 - **Slint** for declarative UI and animation.
 - **Winit** for the initial desktop window/event-loop backend.
-- **FemtoVG with OpenGL** as the initial renderer, because transparent WGPU windows on Windows require an explicitly selected Direct3D backend. The OpenGL path is the first transparency candidate and must still be validated on the user's GPU/driver.
-- **Windows APIs** for shell integration, application launching, icon extraction, monitor/DPI information, and running-window tracking.
+- **FemtoVG with OpenGL** as the initial renderer.
+- **Windows APIs** for window discovery and activation. Shell shortcut discovery currently reads the legacy taskbar pin folder when present.
 
-Slint is a starting point, not an irreversible commitment. Transparent-window behavior, animation quality, memory footprint, GPU activity, and compatibility on Windows 10/11 must be validated in a real build. The dock is initially positioned at the bottom-center of the primary display with a small bottom gap. Native Windows backdrop blur is not yet implemented; the current UI uses a translucent tint and subtle shadow. If the framework prevents reliable dock behavior, the windowing/rendering layer can be replaced while keeping the Rust application core.
+## Current implementation
 
-## Planned modules
-
-- `app`: application lifecycle and configuration.
-- `dock`: dock layout, pinned items, hover state, and launch actions.
-- `platform/windows`: HWND/window styles, shell integration, monitors, DPI, and taskbar coordination.
-- `icons`: icon extraction, resizing, and disk/memory cache.
-- `windows`: tracking visible application windows and active-window state.
-- `settings`: versioned local configuration.
-
-These modules will be introduced when their responsibilities are implemented; avoid speculative abstractions.
+- Visible top-level windows are enumerated and shown as temporary letter tiles.
+- Clicking a running-window tile restores and activates that window.
+- Legacy taskbar shortcut files are listed and launched through Explorer when the folder exists.
+- Modern Windows 11 taskbar pins are not yet read.
+- Window discovery currently refreshes on a lightweight timer. The planned WinEvent-hook implementation will replace this polling before performance tuning.
+- Native application icon extraction, grouping, and context menus are not yet implemented.
 
 ## Runtime principles
 
-- Event-driven updates instead of tight polling loops.
-- No repeated disk scans.
-- Extract and cache icons rather than reloading them on every redraw.
+- Avoid repeated disk scans.
+- Move to event-driven window updates with WinEvent hooks.
+- Cache extracted icons rather than reloading them on every redraw.
 - Stop animation work when no animation is active.
 - Avoid unnecessary redraws when the dock is idle.
-- Keep optional features out of the resident process until they are needed.
 
 ## Windows taskbar safety
 
