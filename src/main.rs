@@ -35,7 +35,7 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(target_os = "windows")]
     unsafe {
         use windows_sys::Win32::UI::HiDpi::{
-            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
         };
         // Keep monitor metrics and window coordinates in the same physical-pixel space.
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -71,8 +71,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     .iter()
                     .map(|entry| entry.icon.clone())
                     .collect::<Vec<Image>>();
-                let running = next_entries.iter().map(|entry| entry.running).collect::<Vec<_>>();
-                let active = next_entries.iter().map(|entry| entry.active).collect::<Vec<_>>();
+                let running = next_entries
+                    .iter()
+                    .map(|entry| entry.running)
+                    .collect::<Vec<_>>();
+                let active = next_entries
+                    .iter()
+                    .map(|entry| entry.active)
+                    .collect::<Vec<_>>();
 
                 *refresh_entries.borrow_mut() = next_entries;
                 if let Some(refresh_window) = refresh_window.upgrade() {
