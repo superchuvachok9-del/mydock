@@ -4,7 +4,7 @@ mod windows;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
@@ -43,10 +43,10 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
 
-        let refresh_window = window.clone();
+        let refresh_window = window.as_weak();
         let refresh_entries = entries.clone();
         let timer = Timer::default();
-        timer.start(Duration::from_millis(900), TimerMode::Repeated, move || {
+        timer.start(TimerMode::Repeated, Duration::from_millis(900), move || {
             let next_entries = windows::collect_dock_entries();
             let titles = next_entries
                 .iter()
@@ -58,8 +58,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 .collect::<Vec<_>>();
 
             *refresh_entries.borrow_mut() = next_entries;
-            refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
-            refresh_window.set_app_symbols(ModelRc::new(VecModel::from(symbols)));
+            if let Some(refresh_window) = refresh_window.upgrade() {
+                refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
+                refresh_window.set_app_symbols(ModelRc::new(VecModel::from(symbols)));
+            }
         });
 
         // Keep the refresh timer alive for the lifetime of the UI event loop.
