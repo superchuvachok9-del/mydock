@@ -171,7 +171,11 @@ fn visible_windows() -> Vec<DockEntry> {
     }
 
     context.windows.sort_by_key(|entry| {
-        if entry.hwnd == context.foreground { 0 } else { 1 }
+        if entry.hwnd == context.foreground {
+            0
+        } else {
+            1
+        }
     });
 
     context.windows
