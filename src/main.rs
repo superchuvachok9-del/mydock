@@ -71,6 +71,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     .iter()
                     .map(|entry| entry.icon.clone())
                     .collect::<Vec<Image>>();
+                let running = next_entries.iter().map(|entry| entry.running).collect::<Vec<_>>();
+                let active = next_entries.iter().map(|entry| entry.active).collect::<Vec<_>>();
 
                 *refresh_entries.borrow_mut() = next_entries;
                 if let Some(refresh_window) = refresh_window.upgrade() {
