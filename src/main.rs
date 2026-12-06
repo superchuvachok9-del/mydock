@@ -10,9 +10,7 @@ slint::include_modules!();
 
 #[cfg(target_os = "windows")]
 fn position_dock(window: &MainWindow) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 
     let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
@@ -48,25 +46,21 @@ fn main() -> Result<(), slint::PlatformError> {
         let refresh_window = window.clone();
         let refresh_entries = entries.clone();
         let timer = Timer::default();
-        timer.start(
-            Duration::from_millis(900),
-            TimerMode::Repeated,
-            move || {
-                let next_entries = windows::collect_dock_entries();
-                let titles = next_entries
-                    .iter()
-                    .map(|entry| SharedString::from(entry.title.as_str()))
-                    .collect::<Vec<_>>();
-                let symbols = next_entries
-                    .iter()
-                    .map(|entry| SharedString::from(entry.symbol.as_str()))
-                    .collect::<Vec<_>>();
+        timer.start(Duration::from_millis(900), TimerMode::Repeated, move || {
+            let next_entries = windows::collect_dock_entries();
+            let titles = next_entries
+                .iter()
+                .map(|entry| SharedString::from(entry.title.as_str()))
+                .collect::<Vec<_>>();
+            let symbols = next_entries
+                .iter()
+                .map(|entry| SharedString::from(entry.symbol.as_str()))
+                .collect::<Vec<_>>();
 
-                *refresh_entries.borrow_mut() = next_entries;
-                refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
-                refresh_window.set_app_symbols(ModelRc::new(VecModel::from(symbols)));
-            },
-        );
+            *refresh_entries.borrow_mut() = next_entries;
+            refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
+            refresh_window.set_app_symbols(ModelRc::new(VecModel::from(symbols)));
+        });
 
         // Keep the refresh timer alive for the lifetime of the UI event loop.
         std::mem::forget(timer);
