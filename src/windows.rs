@@ -105,11 +105,14 @@ fn normalize(value: &str) -> String {
 
 #[cfg(target_os = "windows")]
 fn visible_windows() -> Vec<DockEntry> {
-    use windows_sys::Win32::{
-        Foundation::{BOOL, HWND, LPARAM},
+    use windows_sys::{
+        core::BOOL,
+        Win32::{
+            Foundation::{HWND, LPARAM},
         UI::WindowsAndMessaging::{
             EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
             GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        },
         },
     };
 
