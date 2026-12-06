@@ -49,7 +49,7 @@ export component MainWindow inherits Window {
             interactive: true;
             clip: true;
 
-            for icon[i] in root.app-icons: TouchArea {
+            for icon[i] in root.app-icons: touch := TouchArea {
                 x: i * 68px;
                 y: 0px;
                 width: 64px;
