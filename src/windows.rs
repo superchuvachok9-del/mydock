@@ -36,11 +36,6 @@ impl DockEntry {
             running,
             active,
         }
-        return;
-    }
-
-    if let Some(shortcut) = &entry.shortcut {
-        let _ = Command::new("explorer.exe").arg(shortcut).spawn();
     }
 }
 
