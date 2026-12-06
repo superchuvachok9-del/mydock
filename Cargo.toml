@@ -7,9 +7,9 @@ license = "MIT"
 build = "build.rs"
 
 [dependencies]
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "compat-1-18"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-18"] }
 
-[build-dependencies]
+[target."cfg(target_os = \"windows\")".dependencies]\nwindows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }\n\n[build-dependencies]
 slint-build = "1.19.1"
 
 [profile.release]
