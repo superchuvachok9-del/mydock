@@ -32,6 +32,15 @@ fn position_dock(window: &MainWindow, item_count: usize) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows_sys::Win32::UI::HiDpi::{
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+        };
+        // Keep monitor metrics and window coordinates in the same physical-pixel space.
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+
     let window = MainWindow::new()?;
 
     #[cfg(target_os = "windows")]
@@ -62,12 +71,22 @@ fn main() -> Result<(), slint::PlatformError> {
                     .iter()
                     .map(|entry| entry.icon.clone())
                     .collect::<Vec<Image>>();
+                let running = next_entries
+                    .iter()
+                    .map(|entry| entry.running)
+                    .collect::<Vec<_>>();
+                let active = next_entries
+                    .iter()
+                    .map(|entry| entry.active)
+                    .collect::<Vec<_>>();
 
                 *refresh_entries.borrow_mut() = next_entries;
                 if let Some(refresh_window) = refresh_window.upgrade() {
                     let item_count = titles.len();
                     refresh_window.set_app_titles(ModelRc::new(VecModel::from(titles)));
                     refresh_window.set_app_icons(ModelRc::new(VecModel::from(icons)));
+                    refresh_window.set_app_running(ModelRc::new(VecModel::from(running)));
+                    refresh_window.set_app_active(ModelRc::new(VecModel::from(active)));
                     position_dock(&refresh_window, item_count);
                 }
             },

@@ -1,6 +1,8 @@
 export component MainWindow inherits Window {
     in property <[string]> app-titles;
     in property <[image]> app-icons;
+    in property <[bool]> app-running;
+    in property <[bool]> app-active;
     callback activate-app(int);
 
     title: "NOVA Dock";
@@ -29,15 +31,6 @@ export component MainWindow inherits Window {
         border-radius: 25px;
         border-width: 1px;
         border-color: #ffffff38;
-
-        Rectangle {
-            x: 2px;
-            y: 1px;
-            width: parent.width - 4px;
-            height: 1px;
-            background: #ffffff38;
-            border-radius: 1px;
-        }
 
         Flickable {
             x: 18px;
@@ -71,6 +64,16 @@ export component MainWindow inherits Window {
                     width: 44px;
                     height: 44px;
                     image-fit: contain;
+                }
+
+                Rectangle {
+                    x: 27px;
+                    y: 64px;
+                    width: 10px;
+                    height: 3px;
+                    border-radius: 2px;
+                    background: root.app-active[i] ? #ffffff : #aeb8d4;
+                    visible: root.app-running[i];
                 }
 
                 Text {
