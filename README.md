@@ -33,7 +33,7 @@ Install the stable Rust toolchain, then run:
 cargo run
 ```
 
-The initial prototype uses Slint with its Winit backend and FemtoVG/WGPU renderer. The exact renderer and window integration will be validated on Windows before deeper system integration is added.
+The visual prototype uses Slint with its Winit backend and FemtoVG renderer. It currently includes sample SVG app icons, a translucent floating dock surface, and animated icon magnification on hover. Native backdrop blur and real Windows app-icon discovery remain future integration work.
 
 ## Documentation
 
