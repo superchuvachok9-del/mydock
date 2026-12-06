@@ -16,7 +16,13 @@ pub struct DockEntry {
 }
 
 impl DockEntry {
-    fn new(title: String, app_key: String, icon: Image, hwnd: isize, shortcut: Option<PathBuf>) -> Self {
+    fn new(
+        title: String,
+        app_key: String,
+        icon: Image,
+        hwnd: isize,
+        shortcut: Option<PathBuf>,
+    ) -> Self {
         Self {
             title,
             app_key,
@@ -149,7 +155,7 @@ fn friendly_app_name(value: &str) -> String {
 #[cfg(target_os = "windows")]
 fn process_executable(process_id: u32) -> Option<PathBuf> {
     use windows_sys::Win32::System::Threading::{
-        CloseHandle, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        CloseHandle, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
 
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
@@ -159,9 +165,8 @@ fn process_executable(process_id: u32) -> Option<PathBuf> {
 
     let mut buffer = vec![0u16; 32_768];
     let mut length = buffer.len() as u32;
-    let succeeded = unsafe {
-        QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) != 0
-    };
+    let succeeded =
+        unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) != 0 };
     unsafe { CloseHandle(process) };
 
     if !succeeded || length == 0 {
@@ -175,22 +180,30 @@ fn process_executable(process_id: u32) -> Option<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn icon_for_path(path: &Path) -> Image {
-    use std::{ffi::c_void, mem::{size_of, zeroed}, ptr::null_mut, slice};
+    use std::{
+        ffi::c_void,
+        mem::{size_of, zeroed},
+        ptr::null_mut,
+        slice,
+    };
 
     use windows_sys::Win32::{
         Graphics::Gdi::{
-            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, DrawIconEx, GetDC,
-            ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-            DI_NORMAL,
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DI_NORMAL,
+            DIB_RGB_COLORS, DeleteDC, DeleteObject, DrawIconEx, GetDC, ReleaseDC, SelectObject,
         },
         UI::{
-            Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON},
+            Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW},
             WindowsAndMessaging::DestroyIcon,
         },
     };
 
     const ICON_SIZE: i32 = 32;
-    let mut wide_path = path.as_os_str().to_string_lossy().encode_utf16().collect::<Vec<_>>();
+    let mut wide_path = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .collect::<Vec<_>>();
     wide_path.push(0);
 
     let mut file_info: SHFILEINFOW = unsafe { zeroed() };
@@ -272,7 +285,8 @@ fn icon_for_path(path: &Path) -> Image {
         );
     }
 
-    let source = unsafe { slice::from_raw_parts(pixels.cast::<u8>(), (ICON_SIZE * ICON_SIZE * 4) as usize) };
+    let source =
+        unsafe { slice::from_raw_parts(pixels.cast::<u8>(), (ICON_SIZE * ICON_SIZE * 4) as usize) };
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(ICON_SIZE as u32, ICON_SIZE as u32);
     let destination = buffer.make_mut_bytes();
     for (src, dst) in source.chunks_exact(4).zip(destination.chunks_exact_mut(4)) {
@@ -334,9 +348,8 @@ fn visible_windows() -> Vec<DockEntry> {
         }
 
         let mut title_buffer = vec![0u16; (length + 1) as usize];
-        let copied = unsafe {
-            GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32)
-        };
+        let copied =
+            unsafe { GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32) };
         if copied <= 0 {
             return 1;
         }
@@ -370,13 +383,9 @@ fn visible_windows() -> Vec<DockEntry> {
         let title = friendly_app_name(stem);
         let icon = icon_for_path(&executable);
 
-        context.windows.push(DockEntry::new(
-            title,
-            app_key,
-            icon,
-            hwnd as isize,
-            None,
-        ));
+        context
+            .windows
+            .push(DockEntry::new(title, app_key, icon, hwnd as isize, None));
         1
     }
 
