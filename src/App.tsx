@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type RefObject } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import {
@@ -84,7 +84,7 @@ function PartMesh({ part, selected, mode, onSelect, onTransform, onTransformStar
 function Scene({ parts, selectedId, mode, onSelect, onTransform, onTransformStart, onTransformEnd, controlsRef }: {
   parts: Part[]; selectedId: number | null; mode: ToolMode; onSelect: (id: number | null) => void
   onTransform: (id: number, position: [number, number, number], rotation: [number, number, number]) => void
-  onTransformStart: () => void; onTransformEnd: () => void; controlsRef: React.RefObject<any>
+  onTransformStart: () => void; onTransformEnd: () => void; controlsRef: RefObject<any>
 }) {
   return (
     <Canvas shadows camera={{ position: [2.4, 1.8, 2.8], fov: 42 }} onPointerMissed={() => onSelect(null)}>
