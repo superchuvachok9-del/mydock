@@ -198,3 +198,10 @@ button{color:inherit}
 .viewport-tools{gap:3px}
 .studio-shell .viewport-hint{max-width:calc(100% - 32px);font-size:9px}
 @media(max-width:1250px){.camera-presets button{min-width:25px;padding:0 4px}.snap-control span{display:none}.studio-shell .mode-switch button{padding:0 7px}}
+
+
+/* Numeric fields use text drafts so values can be replaced naturally. */
+.room-number{width:105px;height:29px;display:flex;align-items:center;border:1px solid #e2e8ee;border-radius:6px;background:#fff;padding:0 8px;transition:border-color .15s,box-shadow .15s}
+.room-number:focus-within{border-color:#9bb4d0;box-shadow:0 0 0 3px #edf3fa}
+.room-number input{width:100%;min-width:0;border:0;outline:0;background:transparent;text-align:right;font-size:10px;color:#46566a;font-variant-numeric:tabular-nums}
+.number-field input{font-variant-numeric:tabular-nums}
