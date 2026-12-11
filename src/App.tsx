@@ -84,10 +84,36 @@ function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTran
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
   if (!selected || mode === 'select') return object
-  return <TransformControls mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'} translationSnap={snap ? mm(snap) : undefined} rotationSnap={Math.PI/36} scaleSnap={0.01} space={transformSpace} makeDefault size={1.05} onMouseDown={onStart} onMouseUp={onEnd} onObjectChange={() => {
+
+  // Keep the live Three.js transform out of React state while dragging.
+  // Re-rendering on every pointer movement reapplies stale position/scale props
+  // and makes the gizmo appear to move while the object snaps back.
+  const finishTransform = () => {
     const o = objectRef.current
-    if (o) onTransform([o.position.x*1000,o.position.y*1000,o.position.z*1000],[o.rotation.x,o.rotation.y,o.rotation.z],[o.scale.x*1000,o.scale.y*1000,o.scale.z*1000])
-  }}>{object}</TransformControls>
+    if (o) {
+      onTransform(
+        [o.position.x * 1000, o.position.y * 1000, o.position.z * 1000],
+        [o.rotation.x, o.rotation.y, o.rotation.z],
+        [o.scale.x * 1000, o.scale.y * 1000, o.scale.z * 1000]
+      )
+    }
+    onEnd()
+  }
+
+  return <>
+    {object}
+    <TransformControls
+      object={objectRef}
+      mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'}
+      translationSnap={snap ? mm(snap) : null}
+      rotationSnap={Math.PI / 36}
+      scaleSnap={0.01}
+      space={transformSpace}
+      size={1.15}
+      onMouseDown={onStart}
+      onMouseUp={finishTransform}
+    />
+  </>
 }
 function RoomShell({ room }: { room: Room }) {
   const w = mm(room.width), d = mm(room.depth), h = mm(room.height)
