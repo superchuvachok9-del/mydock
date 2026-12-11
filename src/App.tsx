@@ -3,6 +3,7 @@ import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
 import * as THREE from 'three'
+import { createProjectFile, parseProjectFile } from './projectFormat'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
@@ -322,14 +323,34 @@ export default function App() {
     e.target.value=''
   }
   const saveProject = () => {
-    const payload=JSON.stringify({version:1,projectName,parts,room},null,2)
-    const url=URL.createObjectURL(new Blob([payload],{type:'application/json'}))
-    const a=document.createElement('a');a.href=url;a.download=(projectName||'roomcraft-project').replace(/[^\w-]+/g,'-')+'.roomcraft';a.click();URL.revokeObjectURL(url);setMessage('Saved to file')
+    const payload = JSON.stringify(createProjectFile({ projectName, parts, room }), null, 2)
+    const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = (projectName || 'roomcraft-project').replace(/[^\w-]+/g, '-') + '.roomcraft'
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setMessage('Saved to file')
   }
-  const openProject = async (e:ChangeEvent<HTMLInputElement>) => {
-    const file=e.target.files?.[0];if(!file)return
-    try {const data=JSON.parse(await file.text());if(!Array.isArray(data.parts)||!data.room)throw new Error('Invalid');setParts(data.parts);setRoom(data.room);setProjectName(data.projectName||'Untitled project');setSelectedId(data.parts[0]?.id??null);setNextId(Math.max(0,...data.parts.map((p:Part)=>p.id))+1);setHistory({past:[],future:[]});setMessage('Project opened')}
-    catch {window.alert('This file is not a valid ROOMCRAFT project.')} e.target.value=''
+  const openProject = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const imported = parseProjectFile(await file.text())
+      // Apply the fully validated and migrated project only after parsing succeeds.
+      setParts(imported.parts)
+      setRoom(imported.room)
+      setProjectName(imported.projectName)
+      setSelectedId(imported.parts[0]?.id ?? null)
+      setNextId(Math.max(0, ...imported.parts.map(p => p.id)) + 1)
+      setHistory({ past: [], future: [] })
+      setMessage(imported.migrated ? 'Older project upgraded — save a new copy' : 'Project opened')
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Unknown file format'
+      window.alert('Could not open this ROOMCRAFT project.\n\n' + reason + '\n\nYour current scene has not been changed.')
+    } finally {
+      e.target.value = ''
+    }
   }
 
   useEffect(() => {
