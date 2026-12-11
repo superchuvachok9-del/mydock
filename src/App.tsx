@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Cylinder, Copy, DoorOpen, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
+import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -147,6 +147,33 @@ export default function App() {
     const part:Part = {id:nextId,name:names[type],type,size,position:[0,size[1]/2,0],rotation:[0,0,0],color:'#bd9568'}
     commit([...parts,part]); setSelectedId(nextId); setNextId(v=>v+1)
   }
+  const addFurniturePreset = (kind: 'table'|'desk'|'bed') => {
+    const base = nextId
+    const make = (offset:number,name:string,size:[number,number,number],position:[number,number,number],color:string):Part => ({
+      id:base+offset,name,type:'box',size,position,rotation:[0,0,0],color
+    })
+    let preset:Part[]
+    if (kind === 'table') preset = [
+      make(0,'Table top',[1200,35,700],[0,740,0],'#c69a70'),
+      make(1,'Table leg',[50,740,50],[-550,370,-300],'#98704e'),
+      make(2,'Table leg',[50,740,50],[550,370,-300],'#98704e'),
+      make(3,'Table leg',[50,740,50],[-550,370,300],'#98704e'),
+      make(4,'Table leg',[50,740,50],[550,370,300],'#98704e'),
+    ]
+    else if (kind === 'desk') preset = [
+      make(0,'Desk top',[1400,35,650],[0,735,0],'#c69a70'),
+      make(1,'Desk leg',[55,735,55],[-650,367,280],'#98704e'),
+      make(2,'Desk leg',[55,735,55],[650,367,280],'#98704e'),
+      make(3,'Desk side',[55,735,55],[-650,367,-280],'#98704e'),
+      make(4,'Desk side',[55,735,55],[650,367,-280],'#98704e'),
+    ]
+    else preset = [
+      make(0,'Bed base',[1500,180,2100],[0,110,0],'#a98c70'),
+      make(1,'Mattress',[1400,180,2000],[0,290,0],'#e1ded7'),
+      make(2,'Headboard',[1500,900,60],[0,540,-1020],'#a98c70'),
+    ]
+    commit([...parts,...preset]); setSelectedId(base); setNextId(base+preset.length)
+  }
   const updateDimension = (axis:number,value:number) => { if (!selected || !Number.isFinite(value) || value<=0) return; commit(parts.map(p=>p.id===selected.id?{...p,size:p.size.map((v,i)=>i===axis?toMM(value):v) as Part['size']}:p)) }
   const updatePosition = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,position:p.position.map((v,i)=>i===axis?toMM(value):v) as Part['position']}:p)) }
   const updateRotation = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,rotation:p.rotation.map((v,i)=>i===axis?value*Math.PI/180:v) as Part['rotation']}:p)) }
@@ -226,6 +253,12 @@ export default function App() {
             </div>
             <input ref={fileInput} type="file" accept=".glb,.gltf,.obj,.stl" hidden onChange={importModel}/>
             <button className="import-model-button" onClick={()=>fileInput.current?.click()}><Upload size={16}/><span><b>Import 3D model</b><small>GLB · GLTF · OBJ · STL</small></span><Plus size={16}/></button>
+            <div className="section-heading preset-heading"><span>FURNITURE STARTERS</span><span className="section-hint">Editable parts</span></div>
+            <div className="furniture-presets">
+              <button onClick={()=>addFurniturePreset('table')}><Table2 size={16}/><span>Table</span></button>
+              <button onClick={()=>addFurniturePreset('desk')}><Layers3 size={16}/><span>Desk</span></button>
+              <button onClick={()=>addFurniturePreset('bed')}><BedDouble size={16}/><span>Bed</span></button>
+            </div>
           </div>
           <div className="panel-separator"/>
           <div className="panel-heading layer-heading"><span>SCENE OBJECTS</span><span className="count-pill">{parts.length}</span></div>
