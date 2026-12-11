@@ -74,7 +74,7 @@ function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTran
   onTransform: (p: [number,number,number], r: [number,number,number], s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void
 }) {
-  const objectRef = useRef<THREE.Group>(null)
+  const objectRef = useRef<THREE.Group>(null!)
   const geometry = useMemo(() => part.type === 'sphere' ? new THREE.SphereGeometry(0.5,32,24) : part.type === 'cylinder' ? new THREE.CylinderGeometry(0.5,0.5,1,32) : new THREE.BoxGeometry(1,1,1), [part.type])
   const content = part.type === 'model'
     ? <Suspense fallback={<mesh><boxGeometry args={[0.7,0.7,0.7]} /><meshStandardMaterial color="#aab4c2" wireframe /></mesh>}><ImportedAsset part={part} /></Suspense>
@@ -330,7 +330,6 @@ export default function App() {
         event.preventDefault(); setCameraView('top')
       }
     }
-    const controls = controlsRef.current
     const handleShift = (event: KeyboardEvent) => {
       const current = controlsRef.current
       if (!current) return
