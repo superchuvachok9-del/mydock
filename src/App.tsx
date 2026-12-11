@@ -115,7 +115,7 @@ function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, 
     <RoomShell room={room} />
     {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
     <Grid position={[0,-0.006,0]} args={[20,20]} cellSize={0.1} cellThickness={0.45} cellColor="#d7dfe6" sectionSize={1} sectionThickness={0.8} sectionColor="#bdc9d5" fadeDistance={14} infiniteGrid />
-    <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.5} maxDistance={18} />
+    <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.08} maxDistance={80} enableDamping dampingFactor={0.08} rotateSpeed={0.8} panSpeed={0.9} zoomSpeed={0.9} mouseButtons={{ LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />
   </Canvas>
 }
 export default function App() {
@@ -243,11 +243,39 @@ export default function App() {
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selected) {
         event.preventDefault()
         duplicateSelected()
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'g') {
+        event.preventDefault(); setMode('translate')
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'r') {
+        event.preventDefault(); setMode('rotate')
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 's') {
+        event.preventDefault(); setMode('scale')
+      } else if (event.key === 'Escape') {
+        setMode('select')
+      } else if (event.key.toLowerCase() === 'f' && selected) {
+        event.preventDefault(); focusSelected()
+      } else if (event.code === 'Numpad1') {
+        event.preventDefault(); setCameraView('front')
+      } else if (event.code === 'Numpad3') {
+        event.preventDefault(); setCameraView('side')
+      } else if (event.code === 'Numpad7') {
+        event.preventDefault(); setCameraView('top')
       }
     }
+    const controls = controlsRef.current
+    const handleShift = (event: KeyboardEvent) => {
+      const current = controlsRef.current
+      if (!current) return
+      current.mouseButtons.MIDDLE = event.type === 'keydown' && event.shiftKey ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
+    }
     window.addEventListener('keydown', handleKeys)
-    return () => window.removeEventListener('keydown', handleKeys)
-  }, [history, parts, selectedId, unit])
+    window.addEventListener('keydown', handleShift)
+    window.addEventListener('keyup', handleShift)
+    return () => {
+      window.removeEventListener('keydown', handleKeys)
+      window.removeEventListener('keydown', handleShift)
+      window.removeEventListener('keyup', handleShift)
+    }
+  }, [history, parts, selectedId, unit, mode, transformSpace])
 
 
   return <main className="app-shell studio-shell">
@@ -312,7 +340,7 @@ export default function App() {
         </div>
         <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
-        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'Left drag: orbit · Right drag: pan':mode==='translate'?'Drag arrows to move · right drag to pan':mode==='rotate'?'Drag rings to rotate · 5° snap':'Drag handles to resize · 1% snap'} <span>·</span> Scroll to zoom</div>
+        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> Wheel: zoom <span>·</span> F: focus <span>·</span> Esc: select</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
