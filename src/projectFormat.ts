@@ -85,8 +85,8 @@ export function parseProjectFile(text: string): ProjectInput & { migrated: boole
   }
   if (!isRecord(parsed)) throw new Error('The file must contain a ROOMCRAFT project object.')
 
-  let version = parsed.version === undefined ? 1 : parsed.version
-  if (!Number.isInteger(version) || typeof version !== 'number' || version < 1) {
+  let version: unknown = parsed.version === undefined ? 1 : parsed.version
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     throw new Error('The project file has an invalid version number.')
   }
   if (version > CURRENT_PROJECT_VERSION) {
@@ -151,7 +151,7 @@ export function parseProjectFile(text: string): ProjectInput & { migrated: boole
       ? data.projectName
       : 'Untitled project',
     parts,
-    room: { ...room, shape, width: room.width, depth: room.depth, height: room.height } as ProjectRoom,
+    room: { ...room, shape, width: room.width as number, depth: room.depth as number, height: room.height as number } as ProjectRoom,
     migrated: originalVersion !== CURRENT_PROJECT_VERSION,
   }
 }
