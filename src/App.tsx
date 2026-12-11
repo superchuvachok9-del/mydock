@@ -105,7 +105,7 @@ function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTran
     <TransformControls
       object={objectRef}
       mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'}
-      translationSnap={snap ? mm(snap) : null}
+      translationSnap={snap ? mm(snap) : undefined}
       rotationSnap={Math.PI / 36}
       scaleSnap={0.01}
       space={transformSpace}
