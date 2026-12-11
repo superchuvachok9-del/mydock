@@ -144,6 +144,49 @@ function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, 
     <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.08} maxDistance={80} enableDamping dampingFactor={0.08} rotateSpeed={0.8} panSpeed={0.9} zoomSpeed={0.9} mouseButtons={{ LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />
   </Canvas>
 }
+function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = '' }: {
+  value: number; min?: number; step?: number; suffix?: string; onCommit: (value: number) => void; className?: string
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current) setDraft(String(value))
+  }, [value])
+  const commit = () => {
+    const parsed = Number(draft.trim().replace(',', '.'))
+    if (draft.trim() === '' || !Number.isFinite(parsed)) { setDraft(String(value)); return }
+    const next = min === undefined ? parsed : Math.max(min, parsed)
+    setDraft(String(next))
+    if (next !== value) onCommit(next)
+  }
+  return <div className={className}>
+    <input
+      ref={inputRef}
+      type="text"
+      inputMode="decimal"
+      value={draft}
+      onFocus={e => e.currentTarget.select()}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+        if (e.key === 'Escape') { e.preventDefault(); setDraft(String(value)); e.currentTarget.blur() }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault()
+          const current = Number(draft.replace(',', '.'))
+          const base = Number.isFinite(current) ? current : value
+          const next = base + (e.key === 'ArrowUp' ? step : -step)
+          const bounded = min === undefined ? next : Math.max(min, next)
+          setDraft(String(bounded))
+          onCommit(bounded)
+        }
+      }}
+      aria-label={suffix ? 'Numeric value ' + suffix : 'Numeric value'}
+    />
+    {suffix && <small>{suffix}</small>}
+  </div>
+}
+
 export default function App() {
   const [parts,setParts] = useState<Part[]>(initialParts)
   const [selectedId,setSelectedId] = useState<number|null>(5)
@@ -345,7 +388,7 @@ export default function App() {
             <div className="section-heading"><span>ROOM PRESETS</span><span className="section-hint">Start with a layout</span></div>
             <div className="room-preset-grid">{roomPresets.map(p=><button key={p.id} className={'room-preset '+(room.shape===p.id?'active':'')} onClick={()=>{setRoom(v=>({...v,shape:p.id,width:p.width,depth:p.depth}));setMessage('Room layout changed')}}><span className={'room-thumb '+p.id}><i/></span><b>{p.title}</b><small>{p.subtitle}</small></button>)}</div>
             <div className="section-heading room-dim-heading"><span>ROOM DIMENSIONS</span><span className="section-hint">mm</span></div>
-            {(['width','depth','height'] as const).map(key=><label className="room-field" key={key}><span>{key==='width'?'Width':key==='depth'?'Length':'Height'}</span><input type="number" min="500" step="50" value={room[key]} onChange={e=>setRoom(v=>({...v,[key]:Math.max(500,Number(e.target.value)||500)}))}/></label>)}
+            {(['width','depth','height'] as const).map(key=><label className="room-field" key={key}><span>{key==='width'?'Width':key==='depth'?'Length':'Height'}</span><DraftNumberInput className="room-number" min={500} step={50} value={room[key]} onCommit={value=>setRoom(v=>({...v,[key]:value}))}/></label>)}
             <p className="room-tip">The room is your working envelope. Orbit around it and place furniture and objects inside.</p>
           </div>
           <div className="left-footer"><DoorOpen size={15}/> Room setup</div>
@@ -374,13 +417,13 @@ export default function App() {
         {selected ? <div className="inspector-content">
           <div className="property-section"><div className="property-title"><span>IDENTITY</span></div><label className="name-field"><span>Name</span><input value={selected.name} onChange={e=>commit(parts.map(p=>p.id===selected.id?{...p,name:e.target.value}:p))}/></label><div className="meta-row"><span>Type</span><b>{selected.type==='model'?selected.fileName:selected.type}</b></div></div>
           <div className="property-section"><div className="property-title"><span>DIMENSIONS</span><span className="unit-toggle"><button className={unit==='mm'?'chosen':''} onClick={()=>setUnit('mm')}>mm</button><button className={unit==='cm'?'chosen':''} onClick={()=>setUnit('cm')}>cm</button></span></div>
-            {(['Width','Height','Depth'] as const).map((label,axis)=><label className="field-row" key={label}><span>{label}</span><div className="number-field"><input type="number" min="0.1" step="0.1" value={display(selected.size[axis])} onChange={e=>updateDimension(axis,Number(e.target.value))}/><small>{unit}</small></div></label>)}
+            {(['Width','Height','Depth'] as const).map((label,axis)=><label className="field-row" key={label}><span>{label}</span><DraftNumberInput className="number-field" min={0.1} step={unit==='mm'?1:0.1} value={display(selected.size[axis])} suffix={unit} onCommit={value=>updateDimension(axis,value)}/></label>)}
           </div>
           <div className="property-section"><div className="property-title"><span>POSITION</span><span className="muted-unit">{unit}</span></div>
-            {(['X','Y','Z'] as const).map((label,axis)=><label className="field-row" key={label}><span className="axis-label">{label}</span><div className="number-field"><input type="number" step={snap||1} value={display(selected.position[axis])} onChange={e=>updatePosition(axis,Number(e.target.value))}/><small>{unit}</small></div></label>)}
+            {(['X','Y','Z'] as const).map((label,axis)=><label className="field-row" key={label}><span className="axis-label">{label}</span><DraftNumberInput className="number-field" step={snap||1} value={display(selected.position[axis])} suffix={unit} onCommit={value=>updatePosition(axis,value)}/></label>)}
           </div>
           <div className="property-section"><div className="property-title"><span>ROTATION</span><span className="muted-unit">degrees</span></div>
-            {(['X','Y','Z'] as const).map((label,axis)=><label className="field-row" key={label}><span className="axis-label">{label}</span><div className="number-field"><input type="number" step="1" value={Number((selected.rotation[axis]*180/Math.PI).toFixed(1))} onChange={e=>updateRotation(axis,Number(e.target.value))}/><small>°</small></div></label>)}
+            {(['X','Y','Z'] as const).map((label,axis)=><label className="field-row" key={label}><span className="axis-label">{label}</span><DraftNumberInput className="number-field" step={1} value={Number((selected.rotation[axis]*180/Math.PI).toFixed(1))} suffix="°" onCommit={value=>updateRotation(axis,value)}/></label>)}
           </div>
           <div className="property-section"><div className="property-title"><span>APPEARANCE</span></div><div className="color-row"><span>Material color</span><input aria-label="Material color" type="color" value={selected.color} onChange={e=>commit(parts.map(p=>p.id===selected.id?{...p,color:e.target.value}:p))}/></div></div>
           <div className="property-section"><button className="wide-action" onClick={duplicateSelected}><Copy size={14}/> Duplicate object</button></div>
