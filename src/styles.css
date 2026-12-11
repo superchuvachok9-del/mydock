@@ -188,3 +188,13 @@ button{color:inherit}
 .furniture-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 .furniture-presets button{height:48px;border:1px solid #e4e9ef;border-radius:8px;background:#fff;color:#718197;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:9px;cursor:pointer}
 .furniture-presets button:hover{border-color:#b7c8dc;background:#f4f8fc;color:#496b90}
+
+.tool-divider{width:1px;height:20px;background:#e6ebf0;margin:0 3px}
+.space-toggle{height:28px;padding:0 9px;border:1px solid #e3e9ef;border-radius:6px;background:#f7f9fb;color:#65778b;font-size:9px;font-weight:650;cursor:pointer}
+.space-toggle:hover{background:#edf3f9;border-color:#c5d3e1}
+.camera-presets{display:flex;align-items:center;gap:2px;padding:0 4px}
+.camera-presets button{height:25px;min-width:29px;padding:0 6px;border:0;border-radius:5px;background:transparent;color:#738196;font-size:9px;font-weight:650;cursor:pointer}
+.camera-presets button:hover{background:#edf2f7;color:#385f8c}
+.viewport-tools{gap:3px}
+.studio-shell .viewport-hint{max-width:calc(100% - 32px);font-size:9px}
+@media(max-width:1250px){.camera-presets button{min-width:25px;padding:0 4px}.snap-control span{display:none}.studio-shell .mode-switch button{padding:0 7px}}
