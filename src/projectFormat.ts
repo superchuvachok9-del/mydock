@@ -85,14 +85,15 @@ export function parseProjectFile(text: string): ProjectInput & { migrated: boole
   }
   if (!isRecord(parsed)) throw new Error('The file must contain a ROOMCRAFT project object.')
 
-  let version: unknown = parsed.version === undefined ? 1 : parsed.version
-  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
+  const detectedVersion: unknown = parsed.version === undefined ? 1 : parsed.version
+  if (typeof detectedVersion !== 'number' || !Number.isInteger(detectedVersion) || detectedVersion < 1) {
     throw new Error('The project file has an invalid version number.')
   }
-  if (version > CURRENT_PROJECT_VERSION) {
-    throw new Error(`This project was created with a newer ROOMCRAFT format (v${version}). Update ROOMCRAFT to open it.`)
+  if (detectedVersion > CURRENT_PROJECT_VERSION) {
+    throw new Error(`This project was created with a newer ROOMCRAFT format (v${detectedVersion}). Update ROOMCRAFT to open it.`)
   }
 
+  let version: number = detectedVersion
   let data: Record<string, unknown> = parsed
   const originalVersion = version
   while (version < CURRENT_PROJECT_VERSION) {
