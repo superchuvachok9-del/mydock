@@ -335,15 +335,26 @@ export default function App() {
   useEffect(() => {
     const handleKeys = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      const isEditable = !!target && (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.isContentEditable ||
+        !!target.closest('[contenteditable="true"]')
+      )
+      if (isEditable) return
+
+      const modifier = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      if (modifier && (key === 'z' || key === 'y')) {
+        // Capture the editor shortcut before the browser or another widget can handle it.
         event.preventDefault()
-        if (event.shiftKey) redo()
+        event.stopPropagation()
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation()
+        if (event.repeat) return
+        if (key === 'y' || event.shiftKey) redo()
         else undo()
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        event.preventDefault()
-        redo()
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
+        return
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
         event.preventDefault()
         removeSelected()
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selected) {
@@ -372,11 +383,11 @@ export default function App() {
       if (!current) return
       current.mouseButtons.MIDDLE = event.type === 'keydown' && event.shiftKey ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
     }
-    window.addEventListener('keydown', handleKeys)
+    window.addEventListener('keydown', handleKeys, true)
     window.addEventListener('keydown', handleShift)
     window.addEventListener('keyup', handleShift)
     return () => {
-      window.removeEventListener('keydown', handleKeys)
+      window.removeEventListener('keydown', handleKeys, true)
       window.removeEventListener('keydown', handleShift)
       window.removeEventListener('keyup', handleShift)
     }
