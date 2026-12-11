@@ -183,3 +183,8 @@ button{color:inherit}
 .studio-shell .statusbar{height:30px}
 .studio-shell .icon-button:disabled{opacity:.3;cursor:default}
 @media(max-width:1120px){.studio-shell .workspace{grid-template-columns:225px minmax(350px,1fr) 260px}.studio-shell .number-field{width:125px}}
+
+.preset-heading{margin-top:19px;margin-bottom:9px}
+.furniture-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.furniture-presets button{height:48px;border:1px solid #e4e9ef;border-radius:8px;background:#fff;color:#718197;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:9px;cursor:pointer}
+.furniture-presets button:hover{border-color:#b7c8dc;background:#f4f8fc;color:#496b90}
