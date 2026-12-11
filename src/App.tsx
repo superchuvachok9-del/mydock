@@ -21,6 +21,23 @@ const initialParts: Part[] = [
   { id: 4, name: 'Bottom panel', type: 'box', size: [600,18,560], position: [0,9,0], rotation: [0,0,0], color: '#d2b184' },
   { id: 5, name: 'Shelf', type: 'box', size: [564,18,540], position: [0,360,0], rotation: [0,0,0], color: '#d2b184' },
 ]
+const AUTOSAVE_KEY = 'roomcraft.autosave.v1'
+function readAutosave(): { parts: Part[]; room: Room; projectName: string; selectedId: number | null } | null {
+  try {
+    const raw = window.localStorage.getItem(AUTOSAVE_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw)
+    if (!Array.isArray(data.parts) || !data.room || typeof data.room.width !== 'number') return null
+    return {
+      parts: data.parts,
+      room: data.room,
+      projectName: typeof data.projectName === 'string' ? data.projectName : 'Untitled project',
+      selectedId: typeof data.selectedId === 'number' ? data.selectedId : data.parts[0]?.id ?? null,
+    }
+  } catch {
+    return null
+  }
+}
 const roomPresets = [
   { id: 'rectangle' as RoomShape, title: 'Rectangle', subtitle: 'Standard room', width: 4000, depth: 3500 },
   { id: 'square' as RoomShape, title: 'Square', subtitle: 'Balanced layout', width: 4000, depth: 4000 },
@@ -188,22 +205,39 @@ function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = 
 }
 
 export default function App() {
-  const [parts,setParts] = useState<Part[]>(initialParts)
-  const [selectedId,setSelectedId] = useState<number|null>(5)
+  const [parts,setParts] = useState<Part[]>(() => readAutosave()?.parts ?? initialParts)
+  const [selectedId,setSelectedId] = useState<number|null>(() => readAutosave()?.selectedId ?? 5)
   const [unit,setUnit] = useState<Unit>('mm')
   const [mode,setMode] = useState<ToolMode>('select')
   const [transformSpace,setTransformSpace] = useState<'world'|'local'>('world')
-  const [room,setRoom] = useState<Room>({shape:'rectangle',width:4000,depth:3500,height:2700})
+  const [room,setRoom] = useState<Room>(() => readAutosave()?.room ?? {shape:'rectangle',width:4000,depth:3500,height:2700})
   const [snap,setSnap] = useState(10)
-  const [nextId,setNextId] = useState(6)
+  const [nextId,setNextId] = useState(() => Math.max(6, ...((readAutosave()?.parts ?? initialParts).map(p => p.id + 1))))
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
   const [leftTab,setLeftTab] = useState<'objects'|'room'>('objects')
-  const [projectName,setProjectName] = useState('Untitled project')
-  const [message,setMessage] = useState('All changes saved')
+  const [projectName,setProjectName] = useState(() => readAutosave()?.projectName ?? 'Untitled project')
+  const [message,setMessage] = useState(() => readAutosave() ? 'Restored autosave' : 'Ready')
   const fileInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
   const dragStart = useRef<Part[]|null>(null)
   const controlsRef = useRef<any>(null)
+  const autosaveTimer = useRef<number | null>(null)
+  useEffect(() => {
+    setMessage('Saving…')
+    if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
+    autosaveTimer.current = window.setTimeout(() => {
+      try {
+        const payload = JSON.stringify({ version: 1, projectName, parts, room, selectedId, savedAt: new Date().toISOString() })
+        window.localStorage.setItem(AUTOSAVE_KEY, payload)
+        setMessage('Autosaved')
+      } catch {
+        setMessage('Autosave unavailable — storage is full')
+      }
+    }, 450)
+    return () => {
+      if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
+    }
+  }, [parts, room, projectName, selectedId])
   const selected = parts.find(p => p.id===selectedId) ?? null
   const factor = unit==='mm' ? 1 : 10
   const display = (v:number) => Number((v/factor).toFixed(1))
