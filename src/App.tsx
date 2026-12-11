@@ -200,7 +200,7 @@ export default function App() {
     const camera = controls.object as THREE.PerspectiveCamera
     const offsets = { perspective:new THREE.Vector3(1.25,0.9,1.45), top:new THREE.Vector3(0,1,0.001), front:new THREE.Vector3(0,0.15,1), side:new THREE.Vector3(1,0.15,0) }
     camera.position.copy(target.clone().add(offsets[view].normalize().multiplyScalar(distance)))
-    camera.up.set(0,1,0)
+    camera.up.set(0, view === 'top' ? 0 : 1, view === 'top' ? -1 : 0)
     controls.target.copy(target)
     controls.update()
   }
@@ -312,7 +312,7 @@ export default function App() {
         </div>
         <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
-        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'Left drag: orbit · Right drag: pan':mode==='translate'?'Drag arrows to move':mode==='rotate'?'Drag rings to rotate · 5° snap':'Drag handles to resize'} <span>·</span> Scroll to zoom</div>
+        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'Left drag: orbit · Right drag: pan':mode==='translate'?'Drag arrows to move · right drag to pan':mode==='rotate'?'Drag rings to rotate · 5° snap':'Drag handles to resize · 1% snap'} <span>·</span> Scroll to zoom</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
