@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import { Box, CircleHelp, Cylinder, Copy, DoorOpen, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
@@ -84,7 +84,7 @@ function PartMesh({ part, selected, mode, snap, onSelect, onTransform, onStart, 
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
   if (!selected || mode === 'select') return object
-  return <TransformControls mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'} translationSnap={snap ? mm(snap) : null} rotationSnap={Math.PI/12} scaleSnap={0.05} size={0.8} onMouseDown={onStart} onMouseUp={onEnd} onObjectChange={() => {
+  return <TransformControls mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'} translationSnap={snap ? mm(snap) : undefined} rotationSnap={Math.PI/12} scaleSnap={0.05} size={0.8} onMouseDown={onStart} onMouseUp={onEnd} onObjectChange={() => {
     const o = objectRef.current
     if (o) onTransform([o.position.x*1000,o.position.y*1000,o.position.z*1000],[o.rotation.x,o.rotation.y,o.rotation.z],[o.scale.x*1000,o.scale.y*1000,o.scale.z*1000])
   }}>{object}</TransformControls>
@@ -93,7 +93,10 @@ function RoomShell({ room }: { room: Room }) {
   const w = mm(room.width), d = mm(room.depth), h = mm(room.height)
   const mat = <meshStandardMaterial color="#dce4ec" transparent opacity={0.2} depthWrite={false} />
   return <group>
-    <mesh rotation={[-Math.PI/2,0,0]} position={[0,-0.012,0]} receiveShadow><planeGeometry args={[w,d]} /><meshStandardMaterial color="#e8edf1" roughness={0.9} /></mesh>
+    {room.shape === 'l-shape' ? <>
+      <mesh rotation={[-Math.PI/2,0,0]} position={[0,-0.012,-d*0.29]} receiveShadow><planeGeometry args={[w,d*0.42]} /><meshStandardMaterial color="#e8edf1" roughness={0.9} /></mesh>
+      <mesh rotation={[-Math.PI/2,0,0]} position={[-w*0.275,-0.012,d*0.21]} receiveShadow><planeGeometry args={[w*0.45,d*0.58]} /><meshStandardMaterial color="#e8edf1" roughness={0.9} /></mesh>
+    </> : <mesh rotation={[-Math.PI/2,0,0]} position={[0,-0.012,0]} receiveShadow><planeGeometry args={[w,d]} /><meshStandardMaterial color="#e8edf1" roughness={0.9} /></mesh>}
     <mesh position={[0,h/2,-d/2]}><boxGeometry args={[w,h,0.035]} />{mat}</mesh>
     <mesh position={[-w/2,h/2,0]}><boxGeometry args={[0.035,h,d]} /><meshStandardMaterial color="#dce4ec" transparent opacity={0.16} depthWrite={false} /></mesh>
     <mesh position={[w/2,h/2,0]}><boxGeometry args={[0.035,h,d]} /><meshStandardMaterial color="#dce4ec" transparent opacity={0.1} depthWrite={false} /></mesh>
@@ -174,6 +177,30 @@ export default function App() {
     try {const data=JSON.parse(await file.text());if(!Array.isArray(data.parts)||!data.room)throw new Error('Invalid');setParts(data.parts);setRoom(data.room);setProjectName(data.projectName||'Untitled project');setSelectedId(data.parts[0]?.id??null);setNextId(Math.max(0,...data.parts.map((p:Part)=>p.id))+1);setHistory({past:[],future:[]});setMessage('Project opened')}
     catch {window.alert('This file is not a valid ROOMCRAFT project.')} e.target.value=''
   }
+
+  useEffect(() => {
+    const handleKeys = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redo()
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
+        event.preventDefault()
+        removeSelected()
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selected) {
+        event.preventDefault()
+        duplicateSelected()
+      }
+    }
+    window.addEventListener('keydown', handleKeys)
+    return () => window.removeEventListener('keydown', handleKeys)
+  }, [history, parts, selectedId, unit])
+
 
   return <main className="app-shell studio-shell">
     <header className="topbar">
