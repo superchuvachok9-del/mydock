@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Compass, Crosshair, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
+import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -69,7 +69,7 @@ function ImportedAsset({ part }: { part: Part }) {
   if (ext === 'stl') return <StlAsset url={part.modelUrl!} color={part.color} />
   return <GltfAsset url={part.modelUrl!} />
 }
-function PartMesh({ part, selected, mode, snap, onSelect, onTransform, onStart, onEnd }: {
+function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTransform, onStart, onEnd }: {
   part: Part; selected: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: () => void
   onTransform: (p: [number,number,number], r: [number,number,number], s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void
