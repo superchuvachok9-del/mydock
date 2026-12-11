@@ -223,19 +223,22 @@ export default function App() {
   const controlsRef = useRef<any>(null)
   const autosaveTimer = useRef<number | null>(null)
   useEffect(() => {
-    setMessage('Saving…')
-    if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
-    autosaveTimer.current = window.setTimeout(() => {
+    const persist = () => {
       try {
         const payload = JSON.stringify({ version: 1, projectName, parts, room, selectedId, savedAt: new Date().toISOString() })
         window.localStorage.setItem(AUTOSAVE_KEY, payload)
         setMessage('Autosaved')
       } catch {
-        setMessage('Autosave unavailable — storage is full')
+        setMessage('Autosave unavailable — browser storage is full')
       }
-    }, 450)
+    }
+    setMessage('Saving…')
+    if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
+    autosaveTimer.current = window.setTimeout(persist, 450)
+    window.addEventListener('pagehide', persist)
     return () => {
       if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
+      window.removeEventListener('pagehide', persist)
     }
   }, [parts, room, projectName, selectedId])
   const selected = parts.find(p => p.id===selectedId) ?? null
