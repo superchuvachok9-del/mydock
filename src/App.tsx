@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
+import { Box, CircleHelp, Compass, Crosshair, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -70,7 +70,7 @@ function ImportedAsset({ part }: { part: Part }) {
   return <GltfAsset url={part.modelUrl!} />
 }
 function PartMesh({ part, selected, mode, snap, onSelect, onTransform, onStart, onEnd }: {
-  part: Part; selected: boolean; mode: ToolMode; snap: number; onSelect: () => void
+  part: Part; selected: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: () => void
   onTransform: (p: [number,number,number], r: [number,number,number], s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void
 }) {
@@ -84,7 +84,7 @@ function PartMesh({ part, selected, mode, snap, onSelect, onTransform, onStart, 
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
   if (!selected || mode === 'select') return object
-  return <TransformControls mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'} translationSnap={snap ? mm(snap) : undefined} rotationSnap={Math.PI/12} scaleSnap={0.05} size={0.8} onMouseDown={onStart} onMouseUp={onEnd} onObjectChange={() => {
+  return <TransformControls mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'} translationSnap={snap ? mm(snap) : undefined} rotationSnap={Math.PI/36} scaleSnap={0.01} space={transformSpace} makeDefault size={1.05} onMouseDown={onStart} onMouseUp={onEnd} onObjectChange={() => {
     const o = objectRef.current
     if (o) onTransform([o.position.x*1000,o.position.y*1000,o.position.z*1000],[o.rotation.x,o.rotation.y,o.rotation.z],[o.scale.x*1000,o.scale.y*1000,o.scale.z*1000])
   }}>{object}</TransformControls>
@@ -104,8 +104,8 @@ function RoomShell({ room }: { room: Room }) {
     <lineSegments position={[0,0.001,0]}><edgesGeometry args={[new THREE.BoxGeometry(w,0.002,d)]} /><lineBasicMaterial color="#b9c5d0" /></lineSegments>
   </group>
 }
-function Scene({ parts, selectedId, mode, snap, room, onSelect, onTransform, onStart, onEnd, controlsRef }: {
-  parts: Part[]; selectedId: number | null; mode: ToolMode; snap: number; room: Room; onSelect: (id: number|null) => void
+function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, onTransform, onStart, onEnd, controlsRef }: {
+  parts: Part[]; selectedId: number | null; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room; onSelect: (id: number|null) => void
   onTransform: (id: number,p: [number,number,number],r: [number,number,number],s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void; controlsRef: RefObject<any>
 }) {
@@ -113,9 +113,9 @@ function Scene({ parts, selectedId, mode, snap, room, onSelect, onTransform, onS
     <color attach="background" args={['#f3f5f7']} /><ambientLight intensity={0.78} />
     <directionalLight position={[4,7,5]} intensity={2.1} castShadow shadow-mapSize={[1024,1024]} />
     <RoomShell room={room} />
-    {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
+    {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
     <Grid position={[0,-0.006,0]} args={[20,20]} cellSize={0.1} cellThickness={0.45} cellColor="#d7dfe6" sectionSize={1} sectionThickness={0.8} sectionColor="#bdc9d5" fadeDistance={14} infiniteGrid />
-    <OrbitControls ref={controlsRef} makeDefault enabled={mode==='select'} target={[0,0.65,0]} minDistance={0.5} maxDistance={18} />
+    <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.5} maxDistance={18} />
   </Canvas>
 }
 export default function App() {
@@ -123,6 +123,7 @@ export default function App() {
   const [selectedId,setSelectedId] = useState<number|null>(5)
   const [unit,setUnit] = useState<Unit>('mm')
   const [mode,setMode] = useState<ToolMode>('select')
+  const [transformSpace,setTransformSpace] = useState<'world'|'local'>('world')
   const [room,setRoom] = useState<Room>({shape:'rectangle',width:4000,depth:3500,height:2700})
   const [snap,setSnap] = useState(10)
   const [nextId,setNextId] = useState(6)
@@ -182,7 +183,27 @@ export default function App() {
   const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => { setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v)); setMessage('Unsaved changes') }
   const startTransform = () => { dragStart.current=parts }
   const endTransform = () => { if (dragStart.current) setHistory(h=>({past:[...h.past.slice(-60),dragStart.current!],future:[]})); dragStart.current=null }
-  const focusSelected = () => { if (!selected || !controlsRef.current) return; controlsRef.current.target.set(mm(selected.position[0]),mm(selected.position[1]),mm(selected.position[2])); controlsRef.current.update() }
+  const focusSelected = () => {
+    if (!selected || !controlsRef.current) return
+    const target = controlsRef.current.target
+    target.set(mm(selected.position[0]),mm(selected.position[1]),mm(selected.position[2]))
+    const camera = controlsRef.current.object as THREE.PerspectiveCamera
+    const direction = camera.position.clone().sub(target).normalize()
+    camera.position.copy(target.clone().add(direction.multiplyScalar(2.4)))
+    controlsRef.current.update()
+  }
+  const setCameraView = (view:'perspective'|'top'|'front'|'side') => {
+    if (!controlsRef.current) return
+    const controls = controlsRef.current
+    const target = new THREE.Vector3(0,mm(room.height)/2,0)
+    const distance = Math.max(mm(room.width),mm(room.depth),mm(room.height))*1.65
+    const camera = controls.object as THREE.PerspectiveCamera
+    const offsets = { perspective:new THREE.Vector3(1.25,0.9,1.45), top:new THREE.Vector3(0,1,0.001), front:new THREE.Vector3(0,0.15,1), side:new THREE.Vector3(1,0.15,0) }
+    camera.position.copy(target.clone().add(offsets[view].normalize().multiplyScalar(distance)))
+    camera.up.set(0,1,0)
+    controls.target.copy(target)
+    controls.update()
+  }
   const importModel = async (e:ChangeEvent<HTMLInputElement>) => {
     const file=e.target.files?.[0]; if (!file) return
     const ext=file.name.split('.').pop()?.toLowerCase()
@@ -283,14 +304,15 @@ export default function App() {
             <button className={mode==='translate'?'mode-active':''} onClick={()=>setMode('translate')}><MoveGlyph/> Move</button>
             <button className={mode==='rotate'?'mode-active':''} onClick={()=>setMode('rotate')}><Rotate3D size={15}/> Rotate</button>
             <button className={mode==='scale'?'mode-active':''} onClick={()=>setMode('scale')}><Maximize2 size={14}/> Scale</button>
+            <span className="tool-divider"/><button className="space-toggle" onClick={()=>setTransformSpace(v=>v==='world'?'local':'world')} title="Toggle transform coordinate space">{transformSpace==='world'?'World':'Local'}</button>
           </div>
-          <div className="viewport-tools"><label className="snap-control"><Ruler size={13}/><span>Snap</span><select value={snap} onChange={e=>setSnap(Number(e.target.value))}><option value={0}>Off</option><option value={1}>1 mm</option><option value={5}>5 mm</option><option value={10}>10 mm</option><option value={50}>50 mm</option></select></label>
+          <div className="viewport-tools"><div className="camera-presets"><button title="Perspective view" onClick={()=>setCameraView('perspective')}>3D</button><button title="Top view" onClick={()=>setCameraView('top')}>Top</button><button title="Front view" onClick={()=>setCameraView('front')}>Front</button><button title="Side view" onClick={()=>setCameraView('side')}>Side</button></div><label className="snap-control"><Ruler size={13}/><span>Snap</span><select value={snap} onChange={e=>setSnap(Number(e.target.value))}><option value={0}>Off</option><option value={1}>1 mm</option><option value={5}>5 mm</option><option value={10}>10 mm</option><option value={50}>50 mm</option></select></label>
             <button className="icon-button" title="Focus selected" onClick={focusSelected}><Eye size={16}/></button><button className="icon-button" title="Delete selected" onClick={removeSelected} disabled={!selected}><Trash2 size={15}/></button>
           </div>
         </div>
-        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
+        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
-        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'Drag to orbit':mode==='translate'?'Drag axis handles to move':mode==='rotate'?'Drag rings to rotate':'Drag handles to scale'} <span>·</span> Scroll to zoom</div>
+        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'Left drag: orbit · Right drag: pan':mode==='translate'?'Drag arrows to move':mode==='rotate'?'Drag rings to rotate · 5° snap':'Drag handles to resize'} <span>·</span> Scroll to zoom</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
