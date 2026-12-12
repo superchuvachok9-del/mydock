@@ -10,7 +10,7 @@ export type ReconstructionPart = {
 }
 type DetectedObject = {
   name: string; kind: string; width: number; height: number; depth: number
-  x: number; y: number; z: number; rotationY: number; color: string; confidence: number
+  x: number; y: number; z: number; rotationY: number; anchorWall?: 'front' | 'back' | 'left' | 'right' | 'none'; alongWall?: number; color: string; confidence: number
 }
 type DetectedOpening = { kind: 'door' | 'window'; wall: 'front' | 'back' | 'left' | 'right'; width: number; height: number; sillHeight: number; centerAlongWall: number; confidence: number }
 type ReconstructionAnalysis = { summary: string; objects: DetectedObject[]; openings: DetectedOpening[]; notes: string[] }
@@ -105,7 +105,7 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
         size: [objectWidth, objectHeight, objectDepth] as [number, number, number],
         position: [
           Math.min(maxX, Math.max(minX, object.x)),
-          Math.min(height - objectHeight / 2, Math.max(objectHeight / 2, object.y)),
+          objectHeight / 2,
           Math.min(maxZ, Math.max(minZ, object.z)),
         ] as [number, number, number],
         rotation: [0, (Number(object.rotationY) || 0) * Math.PI / 180, 0] as [number, number, number],
