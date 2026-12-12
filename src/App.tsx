@@ -3,6 +3,7 @@ import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus } from 'lucide-react'
 import * as THREE from 'three'
+import { deleteLibraryProject, listLibraryProjects, loadLibraryProject, saveLibraryProject, type LibraryProject } from './projectLibrary'
 import { createProjectFile, parseProjectFile } from './projectFormat'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -15,6 +16,7 @@ type RoomShape = 'rectangle' | 'square' | 'narrow' | 'l-shape'
 type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; modelUrl?: string; fileName?: string }
 type Room = { shape: RoomShape; width: number; depth: number; height: number }
 type ReferencePhoto = { id: string; name: string; dataUrl: string; addedAt: string }
+type ProjectSnapshot = { parts: Part[]; room: Room; projectName: string; photos: ReferencePhoto[]; selectedId: number | null }
 const mm = (v: number) => v / 1000
 const initialParts: Part[] = [
   { id: 1, name: 'Left side', type: 'box', size: [18,720,560], position: [-291,360,0], rotation: [0,0,0], color: '#bd9568' },
@@ -208,6 +210,10 @@ function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = 
 }
 
 export default function App() {
+  const [screen,setScreen] = useState<'home'|'editor'>('home')
+  const [activeProjectId,setActiveProjectId] = useState<string|null>(() => readAutosave() ? 'legacy' : null)
+  const [recentProjects,setRecentProjects] = useState<LibraryProject<ProjectSnapshot>[]>([])
+  const [projectSearch,setProjectSearch] = useState('')
   const [parts,setParts] = useState<Part[]>(() => readAutosave()?.parts ?? initialParts)
   const [selectedId,setSelectedId] = useState<number|null>(() => readAutosave()?.selectedId ?? 5)
   const [unit,setUnit] = useState<Unit>('mm')
@@ -227,11 +233,37 @@ export default function App() {
   const controlsRef = useRef<any>(null)
   const autosaveTimer = useRef<number | null>(null)
   useEffect(() => {
+    let cancelled = false
+    const hydrateLibrary = async () => {
+      try {
+        let records = await listLibraryProjects<ProjectSnapshot>()
+        if (!records.length) {
+          const legacy = readAutosave()
+          if (legacy) {
+            const migrated: LibraryProject<ProjectSnapshot> = { id: 'legacy', name: legacy.projectName || 'Recovered project', updatedAt: new Date().toISOString(), data: { parts: legacy.parts, room: legacy.room, projectName: legacy.projectName, photos: legacy.photos, selectedId: legacy.selectedId } }
+            await saveLibraryProject(migrated)
+            records = [migrated]
+          }
+        }
+        if (!cancelled) setRecentProjects(records)
+      } catch (error) { console.warn('ROOMCRAFT project library is unavailable.', error) }
+    }
+    void hydrateLibrary()
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    if (screen !== 'editor') return
     const persist = () => {
       try {
         const payload = JSON.stringify({ version: 3, projectName, parts, room, photos, selectedId, savedAt: new Date().toISOString() })
         window.localStorage.setItem(AUTOSAVE_KEY, payload)
-        setMessage('Autosaved')
+        const id = activeProjectId ?? 'project-' + Date.now().toString(36)
+        const record: LibraryProject<ProjectSnapshot> = { id, name: projectName.trim() || 'Untitled project', updatedAt: new Date().toISOString(), data: { parts, room, projectName, photos, selectedId } }
+        void saveLibraryProject(record).then(() => {
+          setActiveProjectId(id)
+          setRecentProjects(current => [record, ...current.filter(item => item.id !== id)].sort((x,y) => y.updatedAt.localeCompare(x.updatedAt)))
+          setMessage('Saved locally')
+        }).catch(() => setMessage('Local project save failed'))
       } catch {
         setMessage('Autosave unavailable — browser storage is full')
       }
@@ -244,7 +276,56 @@ export default function App() {
       if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
       window.removeEventListener('pagehide', persist)
     }
-  }, [parts, room, projectName, selectedId, photos])
+  }, [parts, room, projectName, selectedId, photos, screen, activeProjectId])
+  const createNewProject = () => {
+    const id = 'project-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36))
+    setActiveProjectId(id)
+    setProjectName('Untitled project')
+    setParts([])
+    setRoom({ shape: 'rectangle', width: 4000, depth: 3500, height: 2700 })
+    setPhotos([])
+    setSelectedId(null)
+    setNextId(1)
+    setHistory({ past: [], future: [] })
+    setLeftTab('objects')
+    setMessage('New project')
+    setScreen('editor')
+  }
+  const openRecentProject = async (id: string) => {
+    try {
+      const record = await loadLibraryProject<ProjectSnapshot>(id)
+      if (!record) { window.alert('This project is no longer available in this browser.'); return }
+      const data = record.data
+      setActiveProjectId(record.id)
+      setProjectName(data.projectName || record.name)
+      setParts(data.parts ?? [])
+      setRoom(data.room)
+      setPhotos(data.photos ?? [])
+      setSelectedId(data.selectedId ?? data.parts[0]?.id ?? null)
+      setNextId(Math.max(1, ...((data.parts ?? []).map(part => part.id + 1))))
+      setHistory({ past: [], future: [] })
+      setLeftTab('objects')
+      setMessage('Project opened')
+      setScreen('editor')
+    } catch { window.alert('Could not open this project from the local library.') }
+  }
+  const removeRecentProject = async (id: string) => {
+    if (!window.confirm('Delete this project from the recent projects list?')) return
+    try {
+      await deleteLibraryProject(id)
+      setRecentProjects(current => current.filter(project => project.id !== id))
+      if (activeProjectId === id) setActiveProjectId(null)
+    } catch { window.alert('Could not delete this project.') }
+  }
+  const returnHome = () => {
+    if (screen === 'editor') {
+      const id = activeProjectId ?? 'project-' + Date.now().toString(36)
+      const record: LibraryProject<ProjectSnapshot> = { id, name: projectName.trim() || 'Untitled project', updatedAt: new Date().toISOString(), data: { parts, room, projectName, photos, selectedId } }
+      void saveLibraryProject(record).then(() => setRecentProjects(current => [record, ...current.filter(item => item.id !== id)].sort((x,y) => y.updatedAt.localeCompare(x.updatedAt))))
+      setActiveProjectId(id)
+    }
+    setScreen('home')
+  }
   const selected = parts.find(p => p.id===selectedId) ?? null
   const factor = unit==='mm' ? 1 : 10
   const display = (v:number) => Number((v/factor).toFixed(1))
@@ -417,7 +498,7 @@ export default function App() {
         target.isContentEditable ||
         !!target.closest('[contenteditable="true"]')
       )
-      if (isEditable) return
+      if (screen !== 'editor' || isEditable) return
 
       const modifier = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
@@ -468,16 +549,31 @@ export default function App() {
       window.removeEventListener('keydown', handleShift)
       window.removeEventListener('keyup', handleShift)
     }
-  }, [history, parts, selectedId, unit, mode, transformSpace])
+  }, [history, parts, selectedId, unit, mode, transformSpace, screen])
 
 
+  if (screen === 'home') {
+    const filteredProjects = recentProjects.filter(project => project.name.toLowerCase().includes(projectSearch.toLowerCase()))
+    return <main className="home-shell">
+      <header className="home-topbar"><a className="home-brand" href="#" onClick={event => event.preventDefault()}><span className="home-brand-mark"><Shapes size={20}/></span><span>ROOMCRAFT</span></a><div className="home-topbar-right"><span className="home-local-indicator"><i/> Projects stored on this device</span><button className="home-avatar" title="Local workspace">RC</button></div></header>
+      <section className="home-content">
+        <div className="home-welcome"><div><span className="home-kicker">YOUR CREATIVE WORKSPACE</span><h1>Design a space<br/><em>that feels like yours.</em></h1><p>Bring your ideas to life. Start from an empty room or jump back into a recent project.</p></div><div className="home-hero-art"><div className="hero-glow"/><div className="hero-room"><div className="hero-back-wall"/><div className="hero-side-wall"/><div className="hero-floor"/><div className="hero-window"/><div className="hero-sofa"><i/><b/><span/></div><div className="hero-table"/><div className="hero-plant"><i/><b/><span/></div></div><span className="hero-label">ROOMCRAFT / STUDIO</span></div></div>
+        <div className="home-action-row"><button className="home-create-card" onClick={createNewProject}><span className="home-create-icon"><Plus size={22}/></span><span><b>Create new project</b><small>Start with a blank room and build your space</small></span><ArrowGlyph/></button><button className="home-open-card" onClick={()=>projectInput.current?.click()}><FolderOpen size={19}/><span><b>Open a project</b><small>Import a .roomcraft file</small></span></button></div>
+        <div className="home-project-heading"><div><span className="home-kicker">YOUR WORK</span><h2>Recent projects <span>{recentProjects.length}</span></h2></div><div className="home-project-tools"><label className="home-search"><SearchGlyph/><input value={projectSearch} onChange={event=>setProjectSearch(event.target.value)} placeholder="Search projects..."/></label><button className="home-sort-button" onClick={()=>setRecentProjects(current=>[...current].reverse())}><SortGlyph/> Recent</button></div></div>
+        {filteredProjects.length ? <div className="home-project-grid">{filteredProjects.map(project=><article className="home-project-card" key={project.id}><button className="home-project-open" onClick={()=>void openRecentProject(project.id)}><div className="home-project-preview"><div className="preview-grid-lines"/><div className="preview-room-shape"><span/><i/><b/></div><div className="preview-object-count">{project.data.parts?.length ?? 0} OBJECTS</div></div><div className="home-project-info"><div><h3>{project.name || 'Untitled project'}</h3><p>{new Date(project.updatedAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})} · {project.data.room?.width ?? 0} × {project.data.room?.depth ?? 0} mm</p></div><span className="project-card-arrow"><ArrowGlyph/></span></div></button><button className="home-project-menu" title="Delete project" onClick={()=>void removeRecentProject(project.id)}><Trash2 size={15}/></button></article>)}</div> : <div className="home-empty"><div className="home-empty-icon"><FolderOpen size={25}/></div><b>{projectSearch ? 'No matching projects' : 'Your next great space starts here'}</b><p>{projectSearch ? 'Try another project name.' : 'Create your first ROOMCRAFT project and it will appear here automatically.'}</p>{!projectSearch&&<button onClick={createNewProject}>Create your first project <ArrowGlyph/></button>}</div>}
+        <footer className="home-footer"><span>ROOMCRAFT STUDIO</span><span>DESIGN · VISUALIZE · CREATE</span><span>0.4.0</span></footer>
+      </section>
+      <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
+    </main>
+  }
   return <main className="app-shell studio-shell">
     <header className="topbar">
-      <a className="brand" href="#"><span className="brand-mark"><Shapes size={18}/></span><span>ROOMCRAFT</span></a>
+      <a className="brand" href="#" onClick={event=>{event.preventDefault();returnHome()}} title="Back to Home"><span className="brand-mark"><Shapes size={18}/></span><span>ROOMCRAFT</span></a>
       <div className="project-name"><span className="status-dot"/><input className="project-title-input" value={projectName} onChange={e=>{setProjectName(e.target.value);setMessage('Unsaved changes')}} aria-label="Project name"/><span className="saved-label">{message}</span></div>
       <div className="top-actions">
         <button className="icon-button" title="Undo" onClick={undo} disabled={!history.past.length}><Undo2 size={17}/></button>
         <button className="icon-button" title="Redo" onClick={redo} disabled={!history.future.length}><Redo2 size={17}/></button><span className="top-divider"/>
+        <button className="subtle-button" onClick={returnHome}><HouseGlyph/> Home</button>
         <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
         <button className="subtle-button" onClick={()=>projectInput.current?.click()}><FolderOpen size={16}/> Open</button>
         <button className="primary-button" onClick={saveProject}><Save size={16}/> Save project</button>
@@ -575,3 +671,7 @@ export default function App() {
   </main>
 }
 function MoveGlyph(){return <Plus size={15}/>}
+function ArrowGlyph(){return <span className="arrow-glyph">↗</span>}
+function SearchGlyph(){return <span className="search-glyph">⌕</span>}
+function SortGlyph(){return <span className="sort-glyph">☷</span>}
+function HouseGlyph(){return <span className="house-glyph">⌂</span>}
