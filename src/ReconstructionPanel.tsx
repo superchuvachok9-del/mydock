@@ -5,7 +5,7 @@ export type ReconstructionPhoto = { id: string; name: string; dataUrl: string; a
 export type ReconstructionMode = 'room' | 'complete' | 'editable'
 export type ReconstructionRoom = { shape: 'rectangle'; width: number; depth: number; height: number }
 export type ReconstructionPart = {
-  id: number; name: string; type: 'box'; size: [number, number, number]
+  id: number; name: string; type: 'box' | 'sphere' | 'cylinder'; size: [number, number, number]
   position: [number, number, number]; rotation: [number, number, number]; color: string
 }
 type DetectedObject = {
@@ -89,45 +89,65 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
 
   const createScene = () => {
     if (!analysis) return
-    const parts: ReconstructionPart[] = analysis.objects.map((object, index) => {
-      const objectWidth = Math.min(width, Math.max(80, object.width))
-      const objectHeight = Math.min(height, Math.max(80, object.height))
-      const objectDepth = Math.min(depth, Math.max(80, object.depth))
-      const minX = -width / 2 + objectWidth / 2
-      const maxX = width / 2 - objectWidth / 2
-      const minZ = -depth / 2 + objectDepth / 2
-      const maxZ = depth / 2 - objectDepth / 2
-      const color = /^#[0-9a-f]{6}$/i.test(object.color) ? object.color : '#9aa9b5'
-      return {
-        id: index + 1,
-        name: object.name || `Object ${index + 1}`,
-        type: 'box' as const,
-        size: [objectWidth, objectHeight, objectDepth] as [number, number, number],
-        position: [
-          Math.min(maxX, Math.max(minX, object.x)),
-          objectHeight / 2,
-          Math.min(maxZ, Math.max(minZ, object.z)),
-        ] as [number, number, number],
-        rotation: [0, (Number(object.rotationY) || 0) * Math.PI / 180, 0] as [number, number, number],
-        color,
-      }
-    })
-    analysis.openings.forEach((opening, index) => {
-      const sideWall = opening.wall === 'left' || opening.wall === 'right'
-      const thickness = 55
-      const position: [number, number, number] = sideWall
-        ? [opening.wall === 'left' ? -width / 2 + thickness / 2 : width / 2 - thickness / 2, opening.sillHeight + opening.height / 2, opening.centerAlongWall]
-        : [opening.centerAlongWall, opening.sillHeight + opening.height / 2, opening.wall === 'back' ? -depth / 2 + thickness / 2 : depth / 2 - thickness / 2]
+    const parts: ReconstructionPart[] = []
+    const add = (name: string, type: ReconstructionPart['type'], size: [number, number, number], offset: [number, number, number], color: string, rotation: [number, number, number] = [0, 0, 0]) => {
       parts.push({
-        id: parts.length + 1,
-        name: opening.kind === 'door' ? `Detected door ${index + 1}` : `Detected window ${index + 1}`,
-        type: 'box',
-        size: (sideWall ? [thickness, opening.height, opening.width] : [opening.width, opening.height, thickness]) as [number, number, number],
-        position,
-        rotation: [0, 0, 0] as [number, number, number],
-        color: opening.kind === 'door' ? '#92765d' : '#9fc8df',
+        id: parts.length + 1, name, type, size,
+        position: [offset[0], offset[1], offset[2]],
+        rotation, color,
       })
-    })
+    }
+    const safeColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value) ? value : '#9aa9b5'
+    for (const object of analysis.objects) {
+      const w = Math.min(width, Math.max(100, object.width))
+      const h = Math.min(height, Math.max(100, object.height))
+      const d = Math.min(depth, Math.max(100, object.depth))
+      const x = Math.max(-width / 2 + w / 2, Math.min(width / 2 - w / 2, object.x))
+      const z = Math.max(-depth / 2 + d / 2, Math.min(depth / 2 - d / 2, object.z))
+      const y = h / 2
+      const color = safeColor(object.color)
+      const kind = object.kind.toLowerCase().replace(/[- ]/g, '_')
+      const base = parts.length + 1
+      const part = (name: string, type: ReconstructionPart['type'], size: [number,number,number], ox: number, oy: number, oz: number, shade = color) =>
+        add(name, type, size, [x + ox, oy, z + oz], shade)
+      // Semantic furniture assemblies: recognizable silhouettes made from editable components.
+      if (['desk','table','work_desk','dining_table'].includes(kind)) {
+        const top = Math.max(35, h * 0.07), leg = Math.max(35, Math.min(75, w * 0.055))
+        part(object.name + ' · tabletop', 'box', [w,h > 900 ? 55 : top,d], 0, h - top/2, 0)
+        for (const sx of [-1,1]) for (const sz of [-1,1]) part(object.name + ' · leg', 'box', [leg,h-top,leg], sx*(w/2-leg/2), (h-top)/2, sz*(d/2-leg/2), '#55545a')
+      } else if (['chair','office_chair','gaming_chair','armchair'].includes(kind)) {
+        const seatH = h*0.43, seatD=d*0.72, seatW=w*0.86
+        part(object.name + ' · seat','box',[seatW,Math.max(65,h*0.09),seatD],0,seatH,0)
+        part(object.name + ' · back','box',[seatW, h-seatH, Math.max(75,d*0.16)],0,seatH+(h-seatH)/2,-d*0.34)
+        part(object.name + ' · pedestal','cylinder',[Math.max(45,w*0.09),seatH,Math.max(45,w*0.09)],0,seatH/2,0,'#44464b')
+        part(object.name + ' · base','box',[w*0.72,45,d*0.72],0,25,0,'#44464b')
+        for (const sx of [-1,1]) part(object.name + ' · armrest','box',[w*0.12,45,d*0.55],sx*w*0.43,seatH+80,0,'#34363b')
+      } else if (['wardrobe','closet','cabinet','dresser','cupboard'].includes(kind)) {
+        part(object.name + ' · body','box',[w,h,d],0,y,0)
+        part(object.name + ' · front doors','box',[w*0.96,h*0.96,Math.max(18,d*0.025)],0,y,d/2+8,'#b68b63')
+        part(object.name + ' · left handle','cylinder',[18,h*0.12,18],-w*0.08,y, d/2+25,'#4d4b48')
+        part(object.name + ' · right handle','cylinder',[18,h*0.12,18],w*0.08,y,d/2+25,'#4d4b48')
+      } else if (['monitor','screen','computer_monitor','tv','television'].includes(kind)) {
+        part(object.name + ' · display','box',[w,h*0.82,Math.max(25,d*0.08)],0,y+h*0.08,0,'#242a32')
+        part(object.name + ' · stand','box',[w*0.12,h*0.14,Math.max(35,d*0.16)],0,h*0.07,0,'#555b62')
+        part(object.name + ' · base','box',[w*0.48,20,d*0.42],0,10,0,'#555b62')
+      } else if (['bed','sofa','couch','mattress'].includes(kind)) {
+        const seatH = h*0.72
+        part(object.name + ' · frame','box',[w,seatH,d],0,seatH/2,0,'#6e594b')
+        part(object.name + ' · cushion','box',[w*0.96,h*0.22,d*0.94],0,seatH+h*0.11,0,'#c7c1b7')
+        if (kind !== 'bed' && kind !== 'mattress') part(object.name + ' · backrest','box',[w,h*0.55,d*0.14],0,seatH+h*0.275,-d*0.43,'#8b8178')
+      } else if (['shelf','bookcase','bookshelf'].includes(kind)) {
+        part(object.name + ' · back','box',[w,h,d*0.08],0,y,-d*0.46)
+        for (const sy of [-0.32,0,0.32]) part(object.name + ' · shelf','box',[w,h*0.045,d],0,y+sy*h,0,'#b58c62')
+        for (const sx of [-0.48,0.48]) part(object.name + ' · side','box',[w*0.05,h,d],sx*w, y,0,'#9b7653')
+      } else {
+        // Unknown/low-detail objects remain a single neutral volume rather than invented furniture.
+        part(object.name,'box',[w,h,d],0,y,0,color)
+      }
+      if (parts.length === base) part(object.name,'box',[w,h,d],0,y,0,color)
+    }
+    // Openings are intentionally not emitted as solid blocks. Wall cut-outs are a separate
+    // architectural geometry task; showing a fake box in the opening is misleading.
     onCreate({ room: { shape: 'rectangle', width, depth, height }, parts, photos, mode })
   }
 
