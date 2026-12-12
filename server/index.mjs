@@ -33,14 +33,14 @@ function extractJson(content) {
   return JSON.parse(cleaned.slice(start, end + 1))
 }
 
-function validateAnalysis(value, dimensions) {
+function validateAnalysis(value, dimensions, outputMode) {
   if (!value || typeof value !== 'object' || !Array.isArray(value.objects)) {
     throw new Error('The AI response has an unexpected structure.')
   }
   const clamp = (number, min, max, fallback) => Number.isFinite(Number(number))
     ? Math.min(max, Math.max(min, Number(number)))
     : fallback
-  const objects = value.objects.slice(0, 60).map((item, index) => {
+  const objects = (outputMode === 'room' ? [] : value.objects.slice(0, 60)).map((item, index) => {
     const width = clamp(item?.width, 80, dimensions.width, 600)
     const height = clamp(item?.height, 80, dimensions.height, 700)
     const depth = clamp(item?.depth, 80, dimensions.depth, 500)
@@ -57,10 +57,24 @@ function validateAnalysis(value, dimensions) {
       confidence: clamp(item?.confidence, 0, 1, 0.35),
     }
   })
+  const openings = Array.isArray(value.openings) ? value.openings.slice(0, 20).map(item => {
+    const kind = item?.kind === 'door' ? 'door' : 'window'
+    const wall = ['front', 'back', 'left', 'right'].includes(item?.wall) ? item.wall : 'back'
+    const axisLength = wall === 'left' || wall === 'right' ? dimensions.depth : dimensions.width
+    const openingHeight = clamp(item?.height, 400, dimensions.height, kind === 'door' ? 2050 : 1100)
+    return {
+      kind, wall,
+      width: clamp(item?.width, 400, axisLength, kind === 'door' ? 900 : 1200),
+      height: openingHeight,
+      sillHeight: clamp(item?.sillHeight, 0, dimensions.height - openingHeight, kind === 'door' ? 0 : 900),
+      centerAlongWall: clamp(item?.centerAlongWall, -axisLength / 2, axisLength / 2, 0),
+      confidence: clamp(item?.confidence, 0, 1, 0.35),
+    }
+  }) : []
   return {
     summary: typeof value.summary === 'string' ? value.summary.slice(0, 700) : 'Room photo analysis completed.',
     objects,
-    openings: Array.isArray(value.openings) ? value.openings.slice(0, 20) : [],
+    openings,
     notes: Array.isArray(value.notes) ? value.notes.filter(note => typeof note === 'string').slice(0, 8).map(note => note.slice(0, 240)) : [],
   }
 }
@@ -140,7 +154,7 @@ Confidence must be a number from 0 to 1. Use conservative estimates. If a detail
 
     const content = payload?.choices?.[0]?.message?.content
     const parsed = extractJson(content)
-    const analysis = validateAnalysis(parsed, room)
+    const analysis = validateAnalysis(parsed, room, outputMode)
     res.json({ analysis, model })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown reconstruction error.'
