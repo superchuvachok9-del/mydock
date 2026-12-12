@@ -17,7 +17,7 @@ type Props = {
 const makePart = (id: number, name: string, size: [number,number,number], position: [number,number,number], color: string): ReconstructionPart =>
   ({ id, name, type: 'box', size, position, rotation: [0,0,0], color })
 
-function buildDraft(mode: ReconstructionMode, width: number, depth: number, startId: number) {
+function buildDraft(mode: ReconstructionMode, width: number, depth: number, height: number, startId: number) {
   const parts: ReconstructionPart[] = []
   let id = startId
   const w = width, d = depth
@@ -102,7 +102,7 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
 
   const create = () => {
     setBusy(true)
-    const parts = buildDraft(mode,width,depth,1)
+    const parts = buildDraft(mode,width,depth,height,1)
     onCreate({ room: { shape: 'rectangle', width, depth, height }, parts, photos, mode })
   }
 
