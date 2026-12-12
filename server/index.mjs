@@ -25,8 +25,11 @@ app.get('/api/health', (_req, res) => {
 })
 
 function extractJson(content) {
-  if (typeof content !== 'string') throw new Error('The AI model returned an empty response.')
-  const cleaned = content.trim().replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '')
+  const textContent = Array.isArray(content)
+    ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
+    : content
+  if (typeof textContent !== 'string' || !textContent.trim()) throw new Error('The AI provider returned no text. This can happen during model warm-up or when its reasoning uses the entire output-token limit. Try once more in 30–60 seconds.')
+  const cleaned = textContent.trim().replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '')
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
   if (start < 0 || end <= start) throw new Error('The AI response did not contain valid JSON.')
@@ -136,7 +139,8 @@ Confidence must be a number from 0 to 1. Use conservative estimates. If a detail
       body: JSON.stringify({
         model,
         temperature: 0.2,
-        max_tokens: 5000,
+        max_tokens: 8000,
+        reasoning: { effort: 'low', exclude: true },
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: 'You are a careful interior-scene vision assistant. Never claim measurements are exact when inferred from photos. Follow the requested JSON structure.' },
@@ -152,7 +156,23 @@ Confidence must be a number from 0 to 1. Use conservative estimates. If a detail
       return res.status(upstream.status === 429 ? 429 : 502).json({ error: String(message).slice(0, 500) })
     }
 
-    const content = payload?.choices?.[0]?.message?.content
+    const choice = payload?.choices?.[0]
+    const providerError = payload?.error || choice?.error
+    if (providerError) {
+      const message = providerError.message || 'The model provider failed while generating the response.'
+      return res.status(502).json({ error: `OpenRouter: ${String(message).slice(0, 400)}` })
+    }
+
+    const content = choice?.message?.content
+    if (typeof content !== 'string' || !content.trim()) {
+      const finishReason = choice?.finish_reason || 'unknown'
+      const reasoningTokens = payload?.usage?.completion_tokens_details?.reasoning_tokens
+      const details = reasoningTokens ? ` Reasoning tokens: ${reasoningTokens}.` : ''
+      const hint = finishReason === 'length'
+        ? ' The model exhausted its token limit before producing the JSON result.'
+        : ' The provider may be warming up or returned an incomplete generation.'
+      return res.status(502).json({ error: `The AI provider returned an empty response (finish_reason: ${finishReason}).${details}${hint} Please retry in 30–60 seconds.` })
+    }
     const parsed = extractJson(content)
     const analysis = validateAnalysis(parsed, room, outputMode)
     res.json({ analysis, model })
