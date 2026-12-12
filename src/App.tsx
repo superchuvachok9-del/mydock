@@ -254,8 +254,7 @@ export default function App() {
   useEffect(() => {
     if (screen !== 'editor') return
     const persist = () => {
-      try {
-        const payload = JSON.stringify({ version: 3, projectName, parts, room, photos, selectedId, savedAt: new Date().toISOString() })
+      const payload = JSON.stringify({ version: 3, projectName, parts, room, photos, selectedId, savedAt: new Date().toISOString() })
         try { window.localStorage.setItem(AUTOSAVE_KEY, payload) }
         catch { setMessage('Recovery copy unavailable — saving to project library') }
         const id = activeProjectId ?? 'project-' + Date.now().toString(36)
