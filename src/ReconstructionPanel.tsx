@@ -101,7 +101,7 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
       return {
         id: index + 1,
         name: object.name || `Object ${index + 1}`,
-        type: 'box',
+        type: 'box' as const,
         size: [objectWidth, objectHeight, objectDepth],
         position: [
           Math.min(maxX, Math.max(minX, object.x)),
