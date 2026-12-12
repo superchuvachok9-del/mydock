@@ -140,7 +140,7 @@ Confidence must be a number from 0 to 1. Use conservative estimates. If a detail
         model,
         temperature: 0.2,
         max_tokens: 8000,
-        reasoning: { effort: 'low', exclude: true },
+        reasoning: { max_tokens: 512, exclude: true },
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: 'You are a careful interior-scene vision assistant. Never claim measurements are exact when inferred from photos. Follow the requested JSON structure.' },
