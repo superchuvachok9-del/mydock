@@ -165,7 +165,41 @@ app.post('/api/reconstruct', async (req, res) => {
     if (providerError) throw new Error('OpenRouter: ' + String(providerError.message || 'Provider error').slice(0, 350))
     const content = choice?.message?.content
     if (typeof content !== 'string' || !content.trim()) throw new Error('Empty AI response (finish_reason: ' + (choice?.finish_reason || 'unknown') + ').')
-    return extractJson(content)
+    try {
+      return extractJson(content)
+    } catch (parseError) {
+      // Some vision providers occasionally return almost-valid JSON. Ask the same
+      // model to repair the syntax without changing the observations or inventing data.
+      const repairResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + apiKey,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'http://localhost:5173',
+          'X-Title': 'ROOMCRAFT JSON repair',
+        },
+        body: JSON.stringify({
+          model, temperature: 0, max_tokens: Math.min(maxTokens, 1800),
+          reasoning: { max_tokens: 128, exclude: true },
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: 'Repair the syntax of the supplied JSON. Preserve every value and the exact meaning. Do not add, remove, or infer data. Return only valid JSON.' },
+            { role: 'user', content: 'Fix this malformed JSON. Return a valid JSON object only.\\n\\n' + content },
+          ],
+        }),
+        signal: AbortSignal.timeout(60000),
+      })
+      const repairPayload = await repairResponse.json().catch(() => ({}))
+      if (!repairResponse.ok) {
+        throw new Error('AI returned malformed JSON and automatic repair failed: ' + String(repairPayload?.error?.message || repairResponse.status).slice(0, 250))
+      }
+      const repairedContent = repairPayload?.choices?.[0]?.message?.content
+      try {
+        return extractJson(repairedContent)
+      } catch {
+        throw new Error('The AI returned malformed JSON twice. Please retry; the model response could not be repaired.')
+      }
+    }
   }
 
   // Pass 1: analyze each image independently to preserve view-specific evidence.
