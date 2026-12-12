@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X } from 'lucide-react'
+import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus } from 'lucide-react'
 import * as THREE from 'three'
 import { createProjectFile, parseProjectFile } from './projectFormat'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -14,6 +14,7 @@ type ToolMode = 'select' | 'translate' | 'rotate' | 'scale'
 type RoomShape = 'rectangle' | 'square' | 'narrow' | 'l-shape'
 type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; modelUrl?: string; fileName?: string }
 type Room = { shape: RoomShape; width: number; depth: number; height: number }
+type ReferencePhoto = { id: string; name: string; dataUrl: string; addedAt: string }
 const mm = (v: number) => v / 1000
 const initialParts: Part[] = [
   { id: 1, name: 'Left side', type: 'box', size: [18,720,560], position: [-291,360,0], rotation: [0,0,0], color: '#bd9568' },
@@ -23,7 +24,7 @@ const initialParts: Part[] = [
   { id: 5, name: 'Shelf', type: 'box', size: [564,18,540], position: [0,360,0], rotation: [0,0,0], color: '#d2b184' },
 ]
 const AUTOSAVE_KEY = 'roomcraft.autosave.v1'
-function readAutosave(): { parts: Part[]; room: Room; projectName: string; selectedId: number | null } | null {
+function readAutosave(): { parts: Part[]; room: Room; projectName: string; selectedId: number | null; photos: ReferencePhoto[] } | null {
   try {
     const raw = window.localStorage.getItem(AUTOSAVE_KEY)
     if (!raw) return null
@@ -34,6 +35,7 @@ function readAutosave(): { parts: Part[]; room: Room; projectName: string; selec
       room: data.room,
       projectName: typeof data.projectName === 'string' ? data.projectName : 'Untitled project',
       selectedId: typeof data.selectedId === 'number' ? data.selectedId : data.parts[0]?.id ?? null,
+      photos: Array.isArray(data.photos) ? data.photos.filter((photo: any) => photo && typeof photo.id === 'string' && typeof photo.name === 'string' && typeof photo.dataUrl === 'string' && photo.dataUrl.startsWith('data:image/')) : [],
     }
   } catch {
     return null
@@ -215,8 +217,9 @@ export default function App() {
   const [snap,setSnap] = useState(10)
   const [nextId,setNextId] = useState(() => Math.max(6, ...((readAutosave()?.parts ?? initialParts).map(p => p.id + 1))))
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
-  const [leftTab,setLeftTab] = useState<'objects'|'room'>('objects')
+  const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
   const [projectName,setProjectName] = useState(() => readAutosave()?.projectName ?? 'Untitled project')
+  const [photos,setPhotos] = useState<ReferencePhoto[]>(() => readAutosave()?.photos ?? [])
   const [message,setMessage] = useState(() => readAutosave() ? 'Restored autosave' : 'Ready')
   const fileInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
@@ -226,7 +229,7 @@ export default function App() {
   useEffect(() => {
     const persist = () => {
       try {
-        const payload = JSON.stringify({ version: 1, projectName, parts, room, selectedId, savedAt: new Date().toISOString() })
+        const payload = JSON.stringify({ version: 3, projectName, parts, room, photos, selectedId, savedAt: new Date().toISOString() })
         window.localStorage.setItem(AUTOSAVE_KEY, payload)
         setMessage('Autosaved')
       } catch {
@@ -241,7 +244,7 @@ export default function App() {
       if (autosaveTimer.current !== null) window.clearTimeout(autosaveTimer.current)
       window.removeEventListener('pagehide', persist)
     }
-  }, [parts, room, projectName, selectedId])
+  }, [parts, room, projectName, selectedId, photos])
   const selected = parts.find(p => p.id===selectedId) ?? null
   const factor = unit==='mm' ? 1 : 10
   const display = (v:number) => Number((v/factor).toFixed(1))
@@ -322,8 +325,60 @@ export default function App() {
     } catch { window.alert('The selected model could not be read.') }
     e.target.value=''
   }
+  const importReferencePhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    if (!files.length) return
+    const remaining = Math.max(0, 10 - photos.length)
+    if (remaining === 0) {
+      window.alert('You can add up to 10 reference photos to one project.')
+      e.target.value = ''
+      return
+    }
+    const selectedFiles = files.slice(0, remaining)
+    if (files.length > remaining) window.alert(`Only the first ${remaining} photos will be added (10 photos maximum).`)
+    try {
+      const additions: ReferencePhoto[] = []
+      let totalBytes = photos.reduce((sum, photo) => sum + Math.ceil(photo.dataUrl.length * 0.75), 0)
+      for (const file of selectedFiles) {
+        if (!file.type.startsWith('image/')) continue
+        const bitmap = await createImageBitmap(file)
+        const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+        const context = canvas.getContext('2d')
+        if (!context) { bitmap.close(); throw new Error('Image processing is unavailable in this browser.') }
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, canvas.width, canvas.height)
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        bitmap.close()
+        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(result => result ? resolve(result) : reject(new Error('Could not compress image.')), 'image/jpeg', 0.78))
+        totalBytes += blob.size
+        if (totalBytes > 3.5 * 1024 * 1024) throw new Error('Reference photos exceed the 3.5 MB project limit. Remove a photo or choose smaller images.')
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read compressed image.'))
+          reader.onerror = () => reject(new Error('Could not read compressed image.'))
+          reader.readAsDataURL(blob)
+        })
+        additions.push({ id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name: file.name, dataUrl, addedAt: new Date().toISOString() })
+      }
+      if (!additions.length) throw new Error('No supported image files were selected.')
+      setPhotos(current => [...current, ...additions])
+      setMessage('Reference photos added')
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not add reference photos.')
+    } finally {
+      e.target.value = ''
+    }
+  }
+  const removeReferencePhoto = (id: string) => {
+    setPhotos(current => current.filter(photo => photo.id !== id))
+    setMessage('Unsaved changes')
+  }
+
   const saveProject = () => {
-    const payload = JSON.stringify(createProjectFile({ projectName, parts, room }), null, 2)
+    const payload = JSON.stringify(createProjectFile({ projectName, parts, room, photos }), null, 2)
     const url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
@@ -340,6 +395,7 @@ export default function App() {
       // Apply the fully validated and migrated project only after parsing succeeds.
       setParts(imported.parts)
       setRoom(imported.room)
+      setPhotos(imported.photos ?? [])
       setProjectName(imported.projectName)
       setSelectedId(imported.parts[0]?.id ?? null)
       setNextId(Math.max(0, ...imported.parts.map(p => p.id)) + 1)
@@ -429,7 +485,7 @@ export default function App() {
     </header>
     <div className="workspace">
       <aside className="left-panel studio-left">
-        <div className="sidebar-tabs"><button className={leftTab==='objects'?'selected':''} onClick={()=>setLeftTab('objects')}><Layers3 size={14}/> Build</button><button className={leftTab==='room'?'selected':''} onClick={()=>setLeftTab('room')}><DoorOpen size={14}/> Room</button></div>
+        <div className="sidebar-tabs"><button className={leftTab==='objects'?'selected':''} onClick={()=>setLeftTab('objects')}><Layers3 size={14}/> Build</button><button className={leftTab==='room'?'selected':''} onClick={()=>setLeftTab('room')}><DoorOpen size={14}/> Room</button><button className={leftTab==='photos'?'selected':''} onClick={()=>setLeftTab('photos')}><Images size={14}/> Photos</button></div>
         {leftTab==='objects' ? <>
           <div className="studio-section"><div className="section-heading"><span>ADD OBJECT</span><span className="section-hint">Primitives</span></div>
             <div className="primitive-grid">
@@ -451,6 +507,22 @@ export default function App() {
           <div className="object-list">{parts.map(p=><div key={p.id} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
             {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}</div>
           <div className="left-footer"><Layers3 size={15}/> Scene hierarchy <span className="footer-spacer"/><span>{parts.length} items</span></div>
+        </> : leftTab==='photos' ? <>
+          <div className="studio-section photos-section">
+            <div className="section-heading"><span>ROOM REFERENCES</span><span className="section-hint">{photos.length}/10 photos</span></div>
+            <p className="photos-intro">Keep inspiration and real-room photos beside your 3D workspace. Photos are saved inside the .roomcraft project.</p>
+            <input type="file" accept="image/*" multiple hidden id="reference-photo-input" onChange={importReferencePhotos}/>
+            <label className="photo-upload-button" htmlFor="reference-photo-input"><ImagePlus size={17}/><span><b>Add photos</b><small>JPG · PNG · WEBP · up to 10</small></span></label>
+            <div className="photo-gallery">
+              {photos.map(photo=><article className="reference-photo" key={photo.id}>
+                <img src={photo.dataUrl} alt={photo.name}/>
+                <div className="reference-photo-caption"><span title={photo.name}>{photo.name}</span><button className="tiny-icon danger" title="Remove photo" onClick={()=>removeReferencePhoto(photo.id)}><X size={14}/></button></div>
+              </article>)}
+              {!photos.length && <div className="photos-empty"><Images size={25}/><b>No reference photos yet</b><span>Add pictures of your room, furniture or interior ideas.</span></div>}
+            </div>
+            <p className="photos-footnote">Images are compressed to save space. They do not change the 3D scene.</p>
+          </div>
+          <div className="left-footer"><Images size={15}/> Reference gallery <span className="footer-spacer"/><span>{photos.length} photos</span></div>
         </> : <>
           <div className="studio-section room-section">
             <div className="section-heading"><span>ROOM PRESETS</span><span className="section-hint">Start with a layout</span></div>
