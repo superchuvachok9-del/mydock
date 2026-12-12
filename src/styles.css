@@ -307,3 +307,7 @@ button{color:inherit}
 .house-glyph{font-size:20px;line-height:1}
 @media(max-width:850px){.home-content{width:calc(100% - 36px);padding-top:28px}.home-welcome{padding:30px 28px;grid-template-columns:1.1fr .9fr}.home-hero-art{transform:scale(.82);transform-origin:center right}.home-project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.home-topbar{height:62px;padding:0 18px}.home-local-indicator{display:none}.home-content{width:calc(100% - 28px);padding-top:18px}.home-welcome{grid-template-columns:1fr;padding:27px 22px;min-height:0}.home-welcome h1{font-size:37px}.home-hero-art{height:160px;margin-top:8px;transform:scale(.72);transform-origin:center top;margin-bottom:-28px}.home-action-row{grid-template-columns:1fr;margin:13px 0 34px}.home-create-card,.home-open-card{min-height:72px}.home-project-heading{align-items:flex-start;flex-direction:column}.home-project-tools{width:100%}.home-search{flex:1;width:auto}.home-project-grid{grid-template-columns:1fr}.home-project-preview{height:175px}.home-footer{margin-top:35px;font-size:7px;letter-spacing:.7px}}
+
+.home-project-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.34;filter:saturate(.72)}
+.home-project-photo~.preview-grid-lines{opacity:.45}
+@media(max-width:620px){.home-project-menu{opacity:1;right:9px;top:9px}}
