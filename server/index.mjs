@@ -128,7 +128,8 @@ app.post('/api/reconstruct', async (req, res) => {
   const totalBytes = photos.reduce((sum, photo) => sum + (typeof photo?.dataUrl === 'string' ? Math.ceil(photo.dataUrl.length * 0.75) : 0), 0)
   if (totalBytes > 5 * 1024 * 1024) return res.status(413).json({ error: 'The selected photos are too large. Use fewer or smaller images.' })
 
-  const photosToAnalyze = photos.map((photo, index) => {
+  try {
+    const photosToAnalyze = photos.map((photo, index) => {
     if (typeof photo?.dataUrl !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.dataUrl)) {
       throw new Error('Photo ' + (index + 1) + ' has an unsupported image format.')
     }
