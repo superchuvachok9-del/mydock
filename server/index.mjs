@@ -44,9 +44,20 @@ function validateAnalysis(value, dimensions, outputMode) {
     ? Math.min(max, Math.max(min, Number(number)))
     : fallback
   const seenObjects = new Set()
+  const supportedKinds = new Set([
+    'bed','sofa','couch','mattress','desk','work_desk','table','dining_table',
+    'chair','office_chair','gaming_chair','armchair','wardrobe','closet','cabinet',
+    'dresser','cupboard','shelf','bookcase','bookshelf','monitor','screen',
+    'computer_monitor','tv','television','nightstand','coffee_table','rug',
+    'piano','keyboard','guitar','floor_lamp','lamp','plant','refrigerator',
+    'washing_machine','bathtub','toilet','sink'
+  ])
   const objects = (outputMode === 'room' ? [] : value.objects.slice(0, 24)).flatMap((item, index) => {
     const name = typeof item?.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 80) : `Object ${index + 1}`
-    const kind = typeof item?.kind === 'string' ? item.kind.slice(0, 40).toLowerCase() : 'furniture'
+    const kind = typeof item?.kind === 'string' ? item.kind.slice(0, 40).toLowerCase().replace(/[- ]/g, '_') : ''
+    const confidence = clamp(item?.confidence, 0, 1, 0)
+    // Reject generic labels and weak guesses: a wrong object is worse than an omitted one.
+    if (!supportedKinds.has(kind) || confidence < 0.48) return []
     const fingerprint = `${kind}:${name.toLowerCase().replace(/[^a-z0-9а-я]/gi, '')}`
     if (seenObjects.has(fingerprint)) return []
     seenObjects.add(fingerprint)
@@ -71,7 +82,7 @@ function validateAnalysis(value, dimensions, outputMode) {
       z,
       rotationY: clamp(item?.rotationY, -360, 360, 0),
       anchorWall, alongWall, color,
-      confidence: clamp(item?.confidence, 0, 1, 0.35),
+      confidence,
     }]
   })
   const openings = Array.isArray(value.openings) ? value.openings.slice(0, 20).map(item => {
@@ -128,13 +139,13 @@ app.post('/api/reconstruct', async (req, res) => {
 USER MEASUREMENTS (authoritative, millimeters): width=${room.width} along X, depth=${room.depth} along Z, height=${room.height} along Y.
 WORLD COORDINATES: floor center is (0,0,0); +X right, +Z toward the viewer/front, +Y up. The front wall is +Z, back wall is -Z. left/right walls are -X/+X. Object x/y/z are center coordinates; rotationY is degrees.
 SPATIAL REASONING RULES:
-1. Establish the room envelope before identifying furniture: rectangular floor, four connected walls, ceiling height, and visible openings. Measurements define the envelope; photos define appearance and relative placement.
+1. Establish the room envelope before identifying furniture: infer room type and whether the visible footprint is rectangular, square, narrow or irregular; identify the four connected wall planes, floor, ceiling height, corners and visible openings. The entered width/depth/height are scale anchors, NOT proof that the room is rectangular. If the photo suggests an irregular footprint, explain uncertainty in notes rather than inventing corners.
 2. Use cross-view consistency. The same bed, sofa, table, TV, window or door seen in multiple photos is ONE object. Never duplicate it because it appears in another image.
-3. Identify only clearly visible, meaningful furniture. Prefer 3–12 major objects over many speculative small items. Never invent objects in occluded areas.
+3. Identify only clearly visible, meaningful furniture. Prefer 3–12 major objects over many speculative small items. Never invent objects in occluded areas. CRITICAL VISUAL EVIDENCE RULE: do not infer a bed, sofa, table, wardrobe, chair or any other category from room type or expectation. Name an object only when its visible shape supports that exact category. If uncertain, omit it. Never use generic kind='furniture'.
 4. Infer relationships: which wall a large object touches/faces, which objects are beside/in front of others, and whether it sits on the floor. Use these relationships to derive coordinates. If an object is clearly against a wall, set anchorWall to that wall and alongWall from -1 (one end) to +1 (other end), where 0 is the wall center. If not clearly against a wall, use anchorWall="none" and estimate x/z conservatively.
 5. Every object must fit completely inside the room. Estimate plausible real-world dimensions; avoid implausible scale. y is the object's center and should normally equal height/2 for floor-standing furniture.
 6. Do not infer a wall location from a single perspective cue if uncertain. Lower confidence and explain uncertainty in notes. Do not force all objects against walls.
-7. Do not report the same furniture twice under different names. Do not split a bed into mattress/frame/pillows or a sofa into cushions.
+7. Do not report the same furniture twice under different names. Do not split a bed into mattress/frame/pillows or a sofa into cushions. Use only these canonical kind values when applicable: bed, sofa, couch, desk, work_desk, table, dining_table, chair, office_chair, gaming_chair, armchair, wardrobe, closet, cabinet, dresser, shelf, bookcase, monitor, tv, nightstand, coffee_table, rug, piano, keyboard, guitar, floor_lamp, lamp, plant. For other items use notes rather than guessing a category.
 8. Doors/windows are architectural openings, not furniture. Report them only when visibly supported. Wall names use the coordinate system above. centerAlongWall is millimeters along X for front/back walls and along Z for left/right walls.
 Output mode: ${outputMode}. room mode returns no furniture; complete returns only major furniture; editable returns clearly visible furniture, maximum 24 objects.
 Return ONLY valid JSON. No markdown, no prose outside JSON:
@@ -144,7 +155,7 @@ Return ONLY valid JSON. No markdown, no prose outside JSON:
  "openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"centerAlongWall":0,"confidence":0.7}],
  "notes":["uncertain geometry, hidden areas, or assumptions"]
 }
-Use numeric confidence from 0 to 1. Prioritize a physically coherent layout over listing every visible item.`
+Use numeric confidence from 0 to 1. Confidence must reflect direct visual evidence, not certainty of the language model. Only return objects with confidence >= 0.48. Prioritize a physically coherent layout over listing every visible item. A short correct list is better than a long hallucinated list.`
 
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
