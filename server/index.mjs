@@ -67,20 +67,27 @@ function validateAnalysis(value, dimensions, outputMode) {
     const color = typeof item?.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#9aa9b5'
     const anchorWall = ['front', 'back', 'left', 'right'].includes(item?.anchorWall) ? item.anchorWall : 'none'
     const alongWall = clamp(item?.alongWall, -1, 1, 0)
-    let x = clamp(item?.x, -dimensions.width / 2, dimensions.width / 2, 0)
-    let z = clamp(item?.z, -dimensions.depth / 2, dimensions.depth / 2, 0)
+    // The local furniture width runs along a front/back wall. For a side wall,
+    // rotate the object 90 degrees: its local depth then runs along the wall.
+    const wallRotation = anchorWall === 'left' || anchorWall === 'right' ? 90 : 0
+    const rotationY = clamp(item?.rotationY, -360, 360, wallRotation) + wallRotation
+    const rotated = Math.abs(Math.sin(rotationY * Math.PI / 180)) > 0.5
+    const footprintX = rotated ? depth : width
+    const footprintZ = rotated ? width : depth
+    let x = clamp(item?.x, -dimensions.width / 2 + footprintX / 2, dimensions.width / 2 - footprintX / 2, 0)
+    let z = clamp(item?.z, -dimensions.depth / 2 + footprintZ / 2, dimensions.depth / 2 - footprintZ / 2, 0)
     if (anchorWall === 'back' || anchorWall === 'front') {
-      x = alongWall * Math.max(0, dimensions.width / 2 - width / 2 - 60)
-      z = anchorWall === 'back' ? -dimensions.depth / 2 + depth / 2 + 60 : dimensions.depth / 2 - depth / 2 - 60
+      x = alongWall * Math.max(0, dimensions.width / 2 - footprintX / 2 - 60)
+      z = anchorWall === 'back' ? -dimensions.depth / 2 + footprintZ / 2 + 60 : dimensions.depth / 2 - footprintZ / 2 - 60
     } else if (anchorWall === 'left' || anchorWall === 'right') {
-      z = alongWall * Math.max(0, dimensions.depth / 2 - depth / 2 - 60)
-      x = anchorWall === 'left' ? -dimensions.width / 2 + width / 2 + 60 : dimensions.width / 2 - width / 2 - 60
+      z = alongWall * Math.max(0, dimensions.depth / 2 - footprintZ / 2 - 60)
+      x = anchorWall === 'left' ? -dimensions.width / 2 + footprintX / 2 + 60 : dimensions.width / 2 - footprintX / 2 - 60
     }
     return [{
       name, kind, width, height, depth, x,
       y: height / 2,
       z,
-      rotationY: clamp(item?.rotationY, -360, 360, 0),
+      rotationY,
       anchorWall, alongWall, color,
       confidence,
     }]
@@ -142,8 +149,8 @@ SPATIAL REASONING RULES:
 1. Establish the room envelope before identifying furniture: infer room type and whether the visible footprint is rectangular, square, narrow or irregular; identify the four connected wall planes, floor, ceiling height, corners and visible openings. The entered width/depth/height are scale anchors, NOT proof that the room is rectangular. If the photo suggests an irregular footprint, explain uncertainty in notes rather than inventing corners.
 2. Use cross-view consistency. The same bed, sofa, table, TV, window or door seen in multiple photos is ONE object. Never duplicate it because it appears in another image.
 3. Identify only clearly visible, meaningful furniture. Prefer 3–12 major objects over many speculative small items. Never invent objects in occluded areas. CRITICAL VISUAL EVIDENCE RULE: do not infer a bed, sofa, table, wardrobe, chair or any other category from room type or expectation. Name an object only when its visible shape supports that exact category. If uncertain, omit it. Never use generic kind='furniture'.
-4. Infer relationships: which wall a large object touches/faces, which objects are beside/in front of others, and whether it sits on the floor. Use these relationships to derive coordinates. If an object is clearly against a wall, set anchorWall to that wall and alongWall from -1 (one end) to +1 (other end), where 0 is the wall center. If not clearly against a wall, use anchorWall="none" and estimate x/z conservatively.
-5. Every object must fit completely inside the room. Estimate plausible real-world dimensions; avoid implausible scale. y is the object's center and should normally equal height/2 for floor-standing furniture.
+4. Infer relationships: which wall a large object touches/faces, which objects are beside/in front of others, and whether it sits on the floor. Use these relationships to derive coordinates. If an object is clearly against a wall, set anchorWall to that wall and alongWall from -1 (one end) to +1 (other end), where 0 is the wall center. For front/back walls, object local width runs along the wall. For left/right walls, object local depth runs along the wall and the object must be rotated 90 degrees. Do not reuse the same alongWall coordinate for different objects that visibly occupy different positions. If not clearly against a wall, use anchorWall="none" and estimate x/z conservatively.
+5. Every object must fit completely inside the room after accounting for its rotated footprint. Estimate plausible real-world dimensions; avoid implausible scale. Do not place furniture at the room center by default. Large wardrobes, desks and cabinets should usually be wall-aligned when visually supported. Keep walkways and visible gaps between separate pieces of furniture; do not overlap their footprints. y is the object's center and should normally equal height/2 for floor-standing furniture.
 6. Do not infer a wall location from a single perspective cue if uncertain. Lower confidence and explain uncertainty in notes. Do not force all objects against walls.
 7. Do not report the same furniture twice under different names. Do not split a bed into mattress/frame/pillows or a sofa into cushions. Use only these canonical kind values when applicable: bed, sofa, couch, desk, work_desk, table, dining_table, chair, office_chair, gaming_chair, armchair, wardrobe, closet, cabinet, dresser, shelf, bookcase, monitor, tv, nightstand, coffee_table, rug, piano, keyboard, guitar, floor_lamp, lamp, plant. For other items use notes rather than guessing a category.
 8. Doors/windows are architectural openings, not furniture. Report them only when visibly supported. Wall names use the coordinate system above. centerAlongWall is millimeters along X for front/back walls and along Z for left/right walls.
