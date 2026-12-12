@@ -5,6 +5,7 @@ import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, Fold
 import * as THREE from 'three'
 import { deleteLibraryProject, listLibraryProjects, loadLibraryProject, saveLibraryProject, type LibraryProject } from './projectLibrary'
 import { createProjectFile, parseProjectFile } from './projectFormat'
+import ReconstructionPanel, { type ReconstructionMode } from './ReconstructionPanel'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
@@ -211,6 +212,7 @@ function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = 
 
 export default function App() {
   const [screen,setScreen] = useState<'home'|'editor'>('home')
+  const [reconstructionOpen,setReconstructionOpen] = useState(false)
   const [activeProjectId,setActiveProjectId] = useState<string|null>(() => readAutosave() ? 'legacy' : null)
   const [recentProjects,setRecentProjects] = useState<LibraryProject<ProjectSnapshot>[]>([])
   const [projectSearch,setProjectSearch] = useState('')
@@ -451,6 +453,20 @@ export default function App() {
       e.target.value = ''
     }
   }
+  const applyReconstructionDraft = (result: { room: { shape: 'rectangle'; width: number; depth: number; height: number }; parts: Part[]; photos: ReferencePhoto[]; mode: ReconstructionMode }) => {
+    const nextParts = result.parts as Part[]
+    setHistory(h => ({ past: [...h.past.slice(-60), parts], future: [] }))
+    setParts(nextParts)
+    setRoom(result.room)
+    setPhotos(current => [...current, ...result.photos].slice(0, 10))
+    setSelectedId(nextParts[0]?.id ?? null)
+    setNextId(Math.max(1, ...nextParts.map(part => part.id + 1)))
+    setLeftTab('objects')
+    setMode('select')
+    setReconstructionOpen(false)
+    setMessage(result.mode === 'room' ? 'Editable room draft created' : 'Editable room and furniture draft created')
+  }
+
   const removeReferencePhoto = (id: string) => {
     setPhotos(current => current.filter(photo => photo.id !== id))
     setMessage('Unsaved changes')
@@ -573,6 +589,7 @@ export default function App() {
       <div className="top-actions">
         <button className="icon-button" title="Undo" onClick={undo} disabled={!history.past.length}><Undo2 size={17}/></button>
         <button className="icon-button" title="Redo" onClick={redo} disabled={!history.future.length}><Redo2 size={17}/></button><span className="top-divider"/>
+        <button className="subtle-button" onClick={()=>setReconstructionOpen(true)}><Images size={15}/> Reconstruct</button>
         <button className="subtle-button" onClick={returnHome}><HouseGlyph/> Home</button>
         <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
         <button className="subtle-button" onClick={()=>projectInput.current?.click()}><FolderOpen size={16}/> Open</button>
@@ -668,6 +685,7 @@ export default function App() {
       </aside>
     </div>
     <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.4.0</span></footer>
+    {reconstructionOpen && <ReconstructionPanel onClose={()=>setReconstructionOpen(false)} onCreate={applyReconstructionDraft}/>}
   </main>
 }
 function MoveGlyph(){return <Plus size={15}/>}
