@@ -20,7 +20,6 @@ const makePart = (id: number, name: string, size: [number,number,number], positi
 function buildDraft(mode: ReconstructionMode, width: number, depth: number, startId: number) {
   const parts: ReconstructionPart[] = []
   let id = startId
-  if (mode === 'room') return parts
   const w = width, d = depth
   const add = (name: string, size: [number,number,number], pos: [number,number,number], color: string) => parts.push(makePart(id++, name, size, pos, color))
   // The room shell is represented by separate editable panels; the front stays open for viewport access.
@@ -31,6 +30,7 @@ function buildDraft(mode: ReconstructionMode, width: number, depth: number, star
   add('Ceiling panel', [w,50,d], [0,height+25,0], '#f0f2f4')
   add('Window frame', [Math.min(1400,w*0.42),1100,45], [0,height*0.58,-d/2+95], '#9fb5c7')
   add('Window glass', [Math.min(1280,w*0.38),980,18], [0,height*0.58,-d/2+122], '#b8d2e3')
+  if (mode !== 'room') {
   // Approximate editable placeholders, arranged with clearance from the walls.
   const bedW = Math.min(1600, w * 0.42), bedD = Math.min(2100, d * 0.48)
   add('Bed frame', [bedW,180,bedD], [-w*0.22,90,-d*0.12], '#9b8067')
@@ -50,6 +50,7 @@ function buildDraft(mode: ReconstructionMode, width: number, depth: number, star
     add('Coffee table', [900,45,520], [w*0.05,430,d*0.03], '#b98f68')
     add('Chair seat', [480,90,480], [w*0.24,470,-d*0.02], '#9c8066')
     add('Chair back', [480,650,70], [w*0.24,830,d*0.19], '#9c8066')
+  }
   }
   return parts
 }
