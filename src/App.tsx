@@ -666,7 +666,7 @@ export default function App() {
         <div className="inspector-bottom"><Settings2 size={15}/> Object properties</div>
       </aside>
     </div>
-    <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.3</span></footer>
+    <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.4.0</span></footer>
   </main>
 }
 function MoveGlyph(){return <Plus size={15}/>}
