@@ -108,8 +108,15 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
       const color = safeColor(object.color)
       const kind = object.kind.toLowerCase().replace(/[- ]/g, '_')
       const base = parts.length + 1
-      const part = (name: string, type: ReconstructionPart['type'], size: [number,number,number], ox: number, oy: number, oz: number, shade = color) =>
-        add(name, type, size, [x + ox, oy, z + oz], shade)
+      const angle = object.rotationY * Math.PI / 180
+      const cos = Math.cos(angle), sin = Math.sin(angle)
+      const part = (name: string, type: ReconstructionPart['type'], size: [number,number,number], ox: number, oy: number, oz: number, shade = color) => {
+        // Rotate each component's local offset around the furniture center as well
+        // as rotating the component itself, so multi-part furniture stays assembled.
+        const worldX = ox * cos + oz * sin
+        const worldZ = -ox * sin + oz * cos
+        add(name, type, size, [x + worldX, oy, z + worldZ], shade, [0, angle, 0])
+      }
       // Semantic furniture assemblies: recognizable silhouettes made from editable components.
       if (['desk','table','work_desk','dining_table'].includes(kind)) {
         const top = Math.max(35, h * 0.07), leg = Math.max(35, Math.min(75, w * 0.055))
