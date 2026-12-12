@@ -102,13 +102,13 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
         id: index + 1,
         name: object.name || `Object ${index + 1}`,
         type: 'box' as const,
-        size: [objectWidth, objectHeight, objectDepth],
+        size: [objectWidth, objectHeight, objectDepth] as [number, number, number],
         position: [
           Math.min(maxX, Math.max(minX, object.x)),
           Math.min(height - objectHeight / 2, Math.max(objectHeight / 2, object.y)),
           Math.min(maxZ, Math.max(minZ, object.z)),
-        ],
-        rotation: [0, (Number(object.rotationY) || 0) * Math.PI / 180, 0],
+        ] as [number, number, number],
+        rotation: [0, (Number(object.rotationY) || 0) * Math.PI / 180, 0] as [number, number, number],
         color,
       }
     })
@@ -122,9 +122,9 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
         id: parts.length + 1,
         name: opening.kind === 'door' ? `Detected door ${index + 1}` : `Detected window ${index + 1}`,
         type: 'box',
-        size: sideWall ? [thickness, opening.height, opening.width] : [opening.width, opening.height, thickness],
+        size: (sideWall ? [thickness, opening.height, opening.width] : [opening.width, opening.height, thickness]) as [number, number, number],
         position,
-        rotation: [0, 0, 0],
+        rotation: [0, 0, 0] as [number, number, number],
         color: opening.kind === 'door' ? '#92765d' : '#9fc8df',
       })
     })
