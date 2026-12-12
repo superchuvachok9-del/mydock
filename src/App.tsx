@@ -481,7 +481,9 @@ export default function App() {
       setSelectedId(imported.parts[0]?.id ?? null)
       setNextId(Math.max(0, ...imported.parts.map(p => p.id)) + 1)
       setHistory({ past: [], future: [] })
+      setActiveProjectId('project-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36)))
       setMessage(imported.migrated ? 'Older project upgraded — save a new copy' : 'Project opened')
+      setScreen('editor')
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Unknown file format'
       window.alert('Could not open this ROOMCRAFT project.\n\n' + reason + '\n\nYour current scene has not been changed.')
