@@ -102,13 +102,16 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
       const w = Math.min(width, Math.max(100, object.width))
       const h = Math.min(height, Math.max(100, object.height))
       const d = Math.min(depth, Math.max(100, object.depth))
-      const x = Math.max(-width / 2 + w / 2, Math.min(width / 2 - w / 2, object.x))
-      const z = Math.max(-depth / 2 + d / 2, Math.min(depth / 2 - d / 2, object.z))
+      const angle = object.rotationY * Math.PI / 180
+      const rotatedFootprint = Math.abs(Math.sin(angle)) > 0.5
+      const footprintX = rotatedFootprint ? d : w
+      const footprintZ = rotatedFootprint ? w : d
+      const x = Math.max(-width / 2 + footprintX / 2, Math.min(width / 2 - footprintX / 2, object.x))
+      const z = Math.max(-depth / 2 + footprintZ / 2, Math.min(depth / 2 - footprintZ / 2, object.z))
       const y = h / 2
       const color = safeColor(object.color)
       const kind = object.kind.toLowerCase().replace(/[- ]/g, '_')
       const base = parts.length + 1
-      const angle = object.rotationY * Math.PI / 180
       const cos = Math.cos(angle), sin = Math.sin(angle)
       const part = (name: string, type: ReconstructionPart['type'], size: [number,number,number], ox: number, oy: number, oz: number, shade = color) => {
         // Rotate each component's local offset around the furniture center as well
