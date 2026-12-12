@@ -43,22 +43,36 @@ function validateAnalysis(value, dimensions, outputMode) {
   const clamp = (number, min, max, fallback) => Number.isFinite(Number(number))
     ? Math.min(max, Math.max(min, Number(number)))
     : fallback
-  const objects = (outputMode === 'room' ? [] : value.objects.slice(0, 60)).map((item, index) => {
+  const seenObjects = new Set()
+  const objects = (outputMode === 'room' ? [] : value.objects.slice(0, 24)).flatMap((item, index) => {
+    const name = typeof item?.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 80) : `Object ${index + 1}`
+    const kind = typeof item?.kind === 'string' ? item.kind.slice(0, 40).toLowerCase() : 'furniture'
+    const fingerprint = `${kind}:${name.toLowerCase().replace(/[^a-z0-9а-я]/gi, '')}`
+    if (seenObjects.has(fingerprint)) return []
+    seenObjects.add(fingerprint)
     const width = clamp(item?.width, 80, dimensions.width, 600)
     const height = clamp(item?.height, 80, dimensions.height, 700)
     const depth = clamp(item?.depth, 80, dimensions.depth, 500)
     const color = typeof item?.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#9aa9b5'
-    return {
-      name: typeof item?.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 80) : `Object ${index + 1}`,
-      kind: typeof item?.kind === 'string' ? item.kind.slice(0, 40) : 'furniture',
-      width, height, depth,
-      x: clamp(item?.x, -dimensions.width / 2, dimensions.width / 2, 0),
-      y: clamp(item?.y, height / 2, dimensions.height - height / 2, height / 2),
-      z: clamp(item?.z, -dimensions.depth / 2, dimensions.depth / 2, 0),
-      rotationY: clamp(item?.rotationY, -360, 360, 0),
-      color,
-      confidence: clamp(item?.confidence, 0, 1, 0.35),
+    const anchorWall = ['front', 'back', 'left', 'right'].includes(item?.anchorWall) ? item.anchorWall : 'none'
+    const alongWall = clamp(item?.alongWall, -1, 1, 0)
+    let x = clamp(item?.x, -dimensions.width / 2, dimensions.width / 2, 0)
+    let z = clamp(item?.z, -dimensions.depth / 2, dimensions.depth / 2, 0)
+    if (anchorWall === 'back' || anchorWall === 'front') {
+      x = alongWall * Math.max(0, dimensions.width / 2 - width / 2 - 60)
+      z = anchorWall === 'back' ? -dimensions.depth / 2 + depth / 2 + 60 : dimensions.depth / 2 - depth / 2 - 60
+    } else if (anchorWall === 'left' || anchorWall === 'right') {
+      z = alongWall * Math.max(0, dimensions.depth / 2 - depth / 2 - 60)
+      x = anchorWall === 'left' ? -dimensions.width / 2 + width / 2 + 60 : dimensions.width / 2 - width / 2 - 60
     }
+    return [{
+      name, kind, width, height, depth, x,
+      y: height / 2,
+      z,
+      rotationY: clamp(item?.rotationY, -360, 360, 0),
+      anchorWall, alongWall, color,
+      confidence: clamp(item?.confidence, 0, 1, 0.35),
+    }]
   })
   const openings = Array.isArray(value.openings) ? value.openings.slice(0, 20).map(item => {
     const kind = item?.kind === 'door' ? 'door' : 'window'
@@ -110,22 +124,27 @@ app.post('/api/reconstruct', async (req, res) => {
     height: Math.min(6000, Number(dimensions.height)),
   }
   const outputMode = ['room', 'complete', 'editable'].includes(mode) ? mode : 'editable'
-  const prompt = `Analyze the uploaded photos of ONE real room and create a practical approximate 3D layout for a room editor.
-The user supplied room dimensions in millimeters: width=${room.width}, depth=${room.depth}, height=${room.height}. Treat these measurements as authoritative. Do not invent exact measurements from perspective. Estimate furniture dimensions and locations visually, and clearly mark uncertainty through confidence values.
-Coordinate system: origin is the center of the floor; +X is right, +Z points toward the camera/front, +Y is up. All dimensions and positions are millimeters. Every object's x/y/z is its CENTER position. rotationY is degrees.
-Output mode: ${outputMode}.
-- room: return an empty objects array.
-- complete: identify the main large furniture only.
-- editable: identify visible furniture and major freestanding objects as separate objects. Do not split one object into tiny components.
-Do not include walls, floor, ceiling, doors or windows in objects; report doors/windows in openings instead. Do not hallucinate objects hidden from view. If multiple photos show the same object, include it only once. Keep all objects inside the room bounds. For each object, estimate a simple box footprint suitable as an editable placeholder, not a photorealistic mesh.
-Return ONLY valid JSON with this shape:
+  const prompt = `You are reconstructing a coherent 3D SPACE, not describing separate pictures. Analyze every uploaded image as another view of the SAME physical room. First infer one consistent room layout, then place objects into that shared layout. Never treat each photo as a separate room.
+USER MEASUREMENTS (authoritative, millimeters): width=${room.width} along X, depth=${room.depth} along Z, height=${room.height} along Y.
+WORLD COORDINATES: floor center is (0,0,0); +X right, +Z toward the viewer/front, +Y up. The front wall is +Z, back wall is -Z. left/right walls are -X/+X. Object x/y/z are center coordinates; rotationY is degrees.
+SPATIAL REASONING RULES:
+1. Establish the room envelope before identifying furniture: rectangular floor, four connected walls, ceiling height, and visible openings. Measurements define the envelope; photos define appearance and relative placement.
+2. Use cross-view consistency. The same bed, sofa, table, TV, window or door seen in multiple photos is ONE object. Never duplicate it because it appears in another image.
+3. Identify only clearly visible, meaningful furniture. Prefer 3–12 major objects over many speculative small items. Never invent objects in occluded areas.
+4. Infer relationships: which wall a large object touches/faces, which objects are beside/in front of others, and whether it sits on the floor. Use these relationships to derive coordinates. If an object is clearly against a wall, set anchorWall to that wall and alongWall from -1 (one end) to +1 (other end), where 0 is the wall center. If not clearly against a wall, use anchorWall="none" and estimate x/z conservatively.
+5. Every object must fit completely inside the room. Estimate plausible real-world dimensions; avoid implausible scale. y is the object's center and should normally equal height/2 for floor-standing furniture.
+6. Do not infer a wall location from a single perspective cue if uncertain. Lower confidence and explain uncertainty in notes. Do not force all objects against walls.
+7. Do not report the same furniture twice under different names. Do not split a bed into mattress/frame/pillows or a sofa into cushions.
+8. Doors/windows are architectural openings, not furniture. Report them only when visibly supported. Wall names use the coordinate system above. centerAlongWall is millimeters along X for front/back walls and along Z for left/right walls.
+Output mode: ${outputMode}. room mode returns no furniture; complete returns only major furniture; editable returns clearly visible furniture, maximum 24 objects.
+Return ONLY valid JSON. No markdown, no prose outside JSON:
 {
- "summary":"short room description",
- "objects":[{"name":"Bed","kind":"bed","width":1600,"height":550,"depth":2000,"x":-700,"y":275,"z":-500,"rotationY":0,"color":"#9b8067","confidence":0.8}],
+ "summary":"room type, overall layout and visible spatial relationships",
+ "objects":[{"name":"Bed","kind":"bed","width":1600,"height":550,"depth":2000,"x":-700,"y":275,"z":-500,"rotationY":0,"anchorWall":"back","alongWall":-0.25,"color":"#9b8067","confidence":0.8}],
  "openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"centerAlongWall":0,"confidence":0.7}],
- "notes":["uncertain details or assumptions"]
+ "notes":["uncertain geometry, hidden areas, or assumptions"]
 }
-Confidence must be a number from 0 to 1. Use conservative estimates. If a detail cannot be determined, explain it in notes.`
+Use numeric confidence from 0 to 1. Prioritize a physically coherent layout over listing every visible item.`
 
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -143,7 +162,7 @@ Confidence must be a number from 0 to 1. Use conservative estimates. If a detail
         reasoning: { max_tokens: 512, exclude: true },
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'You are a careful interior-scene vision assistant. Never claim measurements are exact when inferred from photos. Follow the requested JSON structure.' },
+          { role: 'system', content: 'You are a spatial reconstruction system for interior rooms. Build one consistent shared 3D layout across all views. Never claim inferred measurements are exact. Follow the JSON schema and spatial constraints strictly.' },
           { role: 'user', content: [{ type: 'text', text: prompt }, ...imageParts] },
         ],
       }),
