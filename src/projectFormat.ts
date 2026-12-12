@@ -1,4 +1,4 @@
-export const CURRENT_PROJECT_VERSION = 2
+export const CURRENT_PROJECT_VERSION = 3
 
 export type ProjectShape = 'box' | 'sphere' | 'cylinder' | 'model'
 export type ProjectRoomShape = 'rectangle' | 'square' | 'narrow' | 'l-shape'
@@ -24,12 +24,20 @@ export type ProjectRoom = {
   [key: string]: unknown
 }
 
+export type ProjectPhoto = {
+  id: string
+  name: string
+  dataUrl: string
+  addedAt: string
+}
+
 export type ProjectFile = {
   version: number
   app: 'ROOMCRAFT'
   projectName: string
   parts: ProjectPart[]
   room: ProjectRoom
+  photos: ProjectPhoto[]
   [key: string]: unknown
 }
 
@@ -37,6 +45,7 @@ type ProjectInput = {
   projectName: string
   parts: ProjectPart[]
   room: ProjectRoom
+  photos: ProjectPhoto[]
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -62,8 +71,15 @@ const migrateV1ToV2 = (source: Record<string, unknown>): Record<string, unknown>
   room: source.room,
 })
 
+const migrateV2ToV3 = (source: Record<string, unknown>): Record<string, unknown> => ({
+  ...source,
+  version: 3,
+  photos: Array.isArray(source.photos) ? source.photos : [],
+})
+
 const migrations: Record<number, (source: Record<string, unknown>) => Record<string, unknown>> = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 }
 
 export function createProjectFile(input: ProjectInput): ProjectFile {
@@ -73,6 +89,7 @@ export function createProjectFile(input: ProjectInput): ProjectFile {
     projectName: input.projectName || 'Untitled project',
     parts: input.parts,
     room: input.room,
+    photos: input.photos,
   }
 }
 
@@ -138,6 +155,15 @@ export function parseProjectFile(text: string): ProjectInput & { migrated: boole
     } as ProjectPart
   })
 
+  const photos: ProjectPhoto[] = Array.isArray(data.photos) ? data.photos.map((raw, index) => {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string' ||
+      typeof raw.dataUrl !== 'string' || !raw.dataUrl.startsWith('data:image/') ||
+      typeof raw.addedAt !== 'string') {
+      throw new Error(`Reference photo ${index + 1} is invalid.`)
+    }
+    return { id: raw.id, name: raw.name, dataUrl: raw.dataUrl, addedAt: raw.addedAt }
+  }) : []
+
   const room = data.room
   const shape = room.shape
   if (shape !== 'rectangle' && shape !== 'square' && shape !== 'narrow' && shape !== 'l-shape') {
@@ -153,6 +179,7 @@ export function parseProjectFile(text: string): ProjectInput & { migrated: boole
       : 'Untitled project',
     parts,
     room: { ...room, shape, width: room.width as number, depth: room.depth as number, height: room.height as number } as ProjectRoom,
+    photos,
     migrated: originalVersion !== CURRENT_PROJECT_VERSION,
   }
 }
