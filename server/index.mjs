@@ -128,91 +128,64 @@ app.post('/api/reconstruct', async (req, res) => {
   const totalBytes = photos.reduce((sum, photo) => sum + (typeof photo?.dataUrl === 'string' ? Math.ceil(photo.dataUrl.length * 0.75) : 0), 0)
   if (totalBytes > 5 * 1024 * 1024) return res.status(413).json({ error: 'The selected photos are too large. Use fewer or smaller images.' })
 
-  const imageParts = []
-  for (const photo of photos) {
+  const photosToAnalyze = photos.map((photo, index) => {
     if (typeof photo?.dataUrl !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.dataUrl)) {
-      return res.status(400).json({ error: 'One of the uploaded images has an unsupported format.' })
+      throw new Error('Photo ' + (index + 1) + ' has an unsupported image format.')
     }
-    imageParts.push({ type: 'image_url', image_url: { url: photo.dataUrl } })
-  }
-
+    return { index: index + 1, name: String(photo.name || ('Photo ' + (index + 1))).slice(0, 100), dataUrl: photo.dataUrl }
+  })
   const room = {
     width: Math.min(30000, Number(dimensions.width)),
     depth: Math.min(30000, Number(dimensions.depth)),
     height: Math.min(6000, Number(dimensions.height)),
   }
   const outputMode = ['room', 'complete', 'editable'].includes(mode) ? mode : 'editable'
-  const prompt = `You are reconstructing a coherent 3D SPACE, not describing separate pictures. Analyze every uploaded image as another view of the SAME physical room. First infer one consistent room layout, then place objects into that shared layout. Never treat each photo as a separate room.
-USER MEASUREMENTS (authoritative, millimeters): width=${room.width} along X, depth=${room.depth} along Z, height=${room.height} along Y.
-WORLD COORDINATES: floor center is (0,0,0); +X right, +Z toward the viewer/front, +Y up. The front wall is +Z, back wall is -Z. left/right walls are -X/+X. Object x/y/z are center coordinates; rotationY is degrees.
-SPATIAL REASONING RULES:
-1. Establish the room envelope before identifying furniture: infer room type and whether the visible footprint is rectangular, square, narrow or irregular; identify the four connected wall planes, floor, ceiling height, corners and visible openings. The entered width/depth/height are scale anchors, NOT proof that the room is rectangular. If the photo suggests an irregular footprint, explain uncertainty in notes rather than inventing corners.
-2. Use cross-view consistency. The same bed, sofa, table, TV, window or door seen in multiple photos is ONE object. Never duplicate it because it appears in another image.
-3. Identify only clearly visible, meaningful furniture. Prefer 3–12 major objects over many speculative small items. Never invent objects in occluded areas. CRITICAL VISUAL EVIDENCE RULE: do not infer a bed, sofa, table, wardrobe, chair or any other category from room type or expectation. Name an object only when its visible shape supports that exact category. If uncertain, omit it. Never use generic kind='furniture'.
-4. Infer relationships: which wall a large object touches/faces, which objects are beside/in front of others, and whether it sits on the floor. Use these relationships to derive coordinates. If an object is clearly against a wall, set anchorWall to that wall and alongWall from -1 (one end) to +1 (other end), where 0 is the wall center. For front/back walls, object local width runs along the wall. For left/right walls, object local depth runs along the wall and the object must be rotated 90 degrees. Do not reuse the same alongWall coordinate for different objects that visibly occupy different positions. If not clearly against a wall, use anchorWall="none" and estimate x/z conservatively.
-5. Every object must fit completely inside the room after accounting for its rotated footprint. Estimate plausible real-world dimensions; avoid implausible scale. Do not place furniture at the room center by default. Large wardrobes, desks and cabinets should usually be wall-aligned when visually supported. Keep walkways and visible gaps between separate pieces of furniture; do not overlap their footprints. y is the object's center and should normally equal height/2 for floor-standing furniture.
-6. Do not infer a wall location from a single perspective cue if uncertain. Lower confidence and explain uncertainty in notes. Do not force all objects against walls.
-7. Do not report the same furniture twice under different names. Do not split a bed into mattress/frame/pillows or a sofa into cushions. Use only these canonical kind values when applicable: bed, sofa, couch, desk, work_desk, table, dining_table, chair, office_chair, gaming_chair, armchair, wardrobe, closet, cabinet, dresser, shelf, bookcase, monitor, tv, nightstand, coffee_table, rug, piano, keyboard, guitar, floor_lamp, lamp, plant. For other items use notes rather than guessing a category.
-8. Doors/windows are architectural openings, not furniture. Report them only when visibly supported. Wall names use the coordinate system above. centerAlongWall is millimeters along X for front/back walls and along Z for left/right walls.
-Output mode: ${outputMode}. room mode returns no furniture; complete returns only major furniture; editable returns clearly visible furniture, maximum 24 objects.
-Return ONLY valid JSON. No markdown, no prose outside JSON:
-{
- "summary":"room type, overall layout and visible spatial relationships",
- "objects":[{"name":"Bed","kind":"bed","width":1600,"height":550,"depth":2000,"x":-700,"y":275,"z":-500,"rotationY":0,"anchorWall":"back","alongWall":-0.25,"color":"#9b8067","confidence":0.8}],
- "openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"centerAlongWall":0,"confidence":0.7}],
- "notes":["uncertain geometry, hidden areas, or assumptions"]
-}
-Use numeric confidence from 0 to 1. Confidence must reflect direct visual evidence, not certainty of the language model. Only return objects with confidence >= 0.48. Prioritize a physically coherent layout over listing every visible item. A short correct list is better than a long hallucinated list.`
 
-  try {
+  async function askOpenRouter(messages, maxTokens) {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: 'Bearer ' + apiKey,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'http://localhost:5173',
         'X-Title': 'ROOMCRAFT',
       },
       body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 8000,
-        reasoning: { max_tokens: 512, exclude: true },
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: 'You are a spatial reconstruction system for interior rooms. Build one consistent shared 3D layout across all views. Never claim inferred measurements are exact. Follow the JSON schema and spatial constraints strictly.' },
-          { role: 'user', content: [{ type: 'text', text: prompt }, ...imageParts] },
-        ],
+        model, temperature: 0.1, max_tokens: maxTokens,
+        reasoning: { max_tokens: 256, exclude: true },
+        response_format: { type: 'json_object' }, messages,
       }),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(90000),
     })
-
     const payload = await upstream.json().catch(() => ({}))
-    if (!upstream.ok) {
-      const message = payload?.error?.message || `OpenRouter returned HTTP ${upstream.status}.`
-      return res.status(upstream.status === 429 ? 429 : 502).json({ error: String(message).slice(0, 500) })
-    }
-
+    if (!upstream.ok) throw new Error(String(payload?.error?.message || ('OpenRouter returned HTTP ' + upstream.status)).slice(0, 400))
     const choice = payload?.choices?.[0]
     const providerError = payload?.error || choice?.error
-    if (providerError) {
-      const message = providerError.message || 'The model provider failed while generating the response.'
-      return res.status(502).json({ error: `OpenRouter: ${String(message).slice(0, 400)}` })
-    }
-
+    if (providerError) throw new Error('OpenRouter: ' + String(providerError.message || 'Provider error').slice(0, 350))
     const content = choice?.message?.content
-    if (typeof content !== 'string' || !content.trim()) {
-      const finishReason = choice?.finish_reason || 'unknown'
-      const reasoningTokens = payload?.usage?.completion_tokens_details?.reasoning_tokens
-      const details = reasoningTokens ? ` Reasoning tokens: ${reasoningTokens}.` : ''
-      const hint = finishReason === 'length'
-        ? ' The model exhausted its token limit before producing the JSON result.'
-        : ' The provider may be warming up or returned an incomplete generation.'
-      return res.status(502).json({ error: `The AI provider returned an empty response (finish_reason: ${finishReason}).${details}${hint} Please retry in 30–60 seconds.` })
-    }
-    const parsed = extractJson(content)
-    const analysis = validateAnalysis(parsed, room, outputMode)
-    res.json({ analysis, model })
+    if (typeof content !== 'string' || !content.trim()) throw new Error('Empty AI response (finish_reason: ' + (choice?.finish_reason || 'unknown') + ').')
+    return extractJson(content)
+  }
+
+  // Pass 1: analyze each image independently to preserve view-specific evidence.
+  const observations = []
+  for (const photo of photosToAnalyze) {
+    const viewPrompt = 'Analyze ONLY this single photograph of an interior. This is view ' + photo.index + ' of ' + photosToAnalyze.length + ' of the same room. Do not invent unseen parts and do not produce global world coordinates. Return JSON with: view, cameraView, roomEvidence (array), openings (array of {kind,visualDescription,wallRelation,confidence}), objects (array of {temporaryId,kind,visualDescription,relativePosition,facesToward,touchesWall,partiallyOccluded,confidence}), uncertainties (array). Recognize only directly visible objects. Never infer furniture from room type. Do not treat photo-left as world-left. Prefer fewer reliable observations.'
+    const observation = await askOpenRouter([
+      { role: 'system', content: 'You are a careful visual observer. Report only evidence visible in the supplied image. Output valid JSON.' },
+      { role: 'user', content: [{ type: 'text', text: viewPrompt }, { type: 'image_url', image_url: { url: photo.dataUrl } }] },
+    ], 1400)
+    observations.push({ photo: photo.index, name: photo.name, ...observation })
+  }
+
+  // Pass 2: reconcile observations into one shared room coordinate system.
+  const fusionPrompt = 'Build ONE coherent approximate 3D room layout from these independent per-photo observations. All describe the same physical room. Measurements in mm: width=' + room.width + ' along X, depth=' + room.depth + ' along Z, height=' + room.height + '. WORLD: origin at floor center; +X right, +Z front, +Y up; front=+Z, back=-Z, left=-X, right=+X. OBSERVATIONS:\n' + JSON.stringify(observations) + '\nFUSION RULES:\n1. Infer connected walls, corners, room shape and visible openings. Measurements are scale anchors, not proof the room is rectangular.\n2. Match repeated sightings by category, appearance and neighboring objects. Output each physical item ONCE; do not merge two genuinely separate similar chairs.\n3. Reconcile camera-relative descriptions using shared corners, windows, doors and object relationships. Never equate photo-left with world-left. If orientation cannot be established, lower confidence and place conservatively.\n4. Preserve walkways; avoid overlaps. Anchor large furniture to walls only when supported.\n5. Output realistic dimensions and center coordinates in mm; y normally equals height/2 for floor-standing items.\n6. Allowed kinds: bed, sofa, couch, mattress, desk, work_desk, table, dining_table, chair, office_chair, gaming_chair, armchair, wardrobe, closet, cabinet, dresser, cupboard, shelf, bookcase, bookshelf, monitor, screen, computer_monitor, tv, television, nightstand, coffee_table, rug, piano, keyboard, guitar, floor_lamp, lamp, plant, refrigerator, washing_machine, bathtub, toilet, sink. Omit uncertain categories.\n7. Wall anchors: front/back with local width along wall; left/right with local depth along wall and appropriate 90-degree orientation. Use anchorWall and alongWall (-1..1), or none.\n8. Openings are architectural, not furniture. Report only if confidently associated with a wall.\n9. Resolve conflicts using stronger multi-view evidence; explain uncertainty in notes.\n10. Output mode ' + outputMode + '. room mode has no furniture; complete only major items; editable up to 24.\nReturn ONLY JSON: {"summary":"...","objects":[{"name":"...","kind":"desk","width":1200,"height":750,"depth":600,"x":0,"y":375,"z":0,"rotationY":0,"anchorWall":"back","alongWall":0,"color":"#9aa9b5","confidence":0.8}],"openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"centerAlongWall":0,"confidence":0.8}],"notes":["..."]}. Short accurate list is better than invented detail.'
+  const parsed = await askOpenRouter([
+    { role: 'system', content: 'You are a multi-view spatial fusion engine. Reconcile independent observations into one physically plausible room coordinate system. Output valid JSON only.' },
+    { role: 'user', content: fusionPrompt },
+  ], 4200)
+  const analysis = validateAnalysis(parsed, room, outputMode)
+  res.json({ analysis, model, photosAnalyzed: observations.length, photoObservations: observations.map(item => ({ photo: item.photo, objectsObserved: Array.isArray(item.objects) ? item.objects.length : 0 })) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown reconstruction error.'
     res.status(502).json({ error: message.slice(0, 500) })
