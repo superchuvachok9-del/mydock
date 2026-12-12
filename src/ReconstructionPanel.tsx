@@ -23,6 +23,14 @@ function buildDraft(mode: ReconstructionMode, width: number, depth: number, star
   if (mode === 'room') return parts
   const w = width, d = depth
   const add = (name: string, size: [number,number,number], pos: [number,number,number], color: string) => parts.push(makePart(id++, name, size, pos, color))
+  // The room shell is represented by separate editable panels; the front stays open for viewport access.
+  add('Floor panel', [w,80,d], [0,-40,0], '#c9cfd4')
+  add('Back wall', [w,height,70], [0,height/2,-d/2+35], '#e3e7eb')
+  add('Left wall', [70,height,d], [-w/2+35,height/2,0], '#d9e0e7')
+  add('Right wall', [70,height,d], [w/2-35,height/2,0], '#d9e0e7')
+  add('Ceiling panel', [w,50,d], [0,height+25,0], '#f0f2f4')
+  add('Window frame', [Math.min(1400,w*0.42),1100,45], [0,height*0.58,-d/2+95], '#9fb5c7')
+  add('Window glass', [Math.min(1280,w*0.38),980,18], [0,height*0.58,-d/2+122], '#b8d2e3')
   // Approximate editable placeholders, arranged with clearance from the walls.
   const bedW = Math.min(1600, w * 0.42), bedD = Math.min(2100, d * 0.48)
   add('Bed frame', [bedW,180,bedD], [-w*0.22,90,-d*0.12], '#9b8067')
