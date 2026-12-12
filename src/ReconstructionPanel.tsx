@@ -12,7 +12,8 @@ type DetectedObject = {
   name: string; kind: string; width: number; height: number; depth: number
   x: number; y: number; z: number; rotationY: number; color: string; confidence: number
 }
-type ReconstructionAnalysis = { summary: string; objects: DetectedObject[]; openings: unknown[]; notes: string[] }
+type DetectedOpening = { kind: 'door' | 'window'; wall: 'front' | 'back' | 'left' | 'right'; width: number; height: number; sillHeight: number; centerAlongWall: number; confidence: number }
+type ReconstructionAnalysis = { summary: string; objects: DetectedObject[]; openings: DetectedOpening[]; notes: string[] }
 
 type Props = {
   onClose: () => void
@@ -111,6 +112,22 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
         color,
       }
     })
+    analysis.openings.forEach((opening, index) => {
+      const sideWall = opening.wall === 'left' || opening.wall === 'right'
+      const thickness = 55
+      const position: [number, number, number] = sideWall
+        ? [opening.wall === 'left' ? -width / 2 + thickness / 2 : width / 2 - thickness / 2, opening.sillHeight + opening.height / 2, opening.centerAlongWall]
+        : [opening.centerAlongWall, opening.sillHeight + opening.height / 2, opening.wall === 'back' ? -depth / 2 + thickness / 2 : depth / 2 - thickness / 2]
+      parts.push({
+        id: parts.length + 1,
+        name: opening.kind === 'door' ? `Detected door ${index + 1}` : `Detected window ${index + 1}`,
+        type: 'box',
+        size: sideWall ? [thickness, opening.height, opening.width] : [opening.width, opening.height, thickness],
+        position,
+        rotation: [0, 0, 0],
+        color: opening.kind === 'door' ? '#92765d' : '#9fc8df',
+      })
+    })
     onCreate({ room: { shape: 'rectangle', width, depth, height }, parts, photos, mode })
   }
 
@@ -167,8 +184,8 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
         <div className="reconstruct-kicker">STEP 04 · AI ANALYSIS</div>
         <h2 id="reconstruct-title">Review detected objects</h2>
         <p className="reconstruct-lead">{analysis.summary || 'The AI has analyzed your room photos.'}</p>
-        <div className="reconstruct-analysis-meta"><span>{analysis.objects.length} objects detected</span><span>{modelName}</span></div>
-        {analysis.objects.length > 0 ? <div className="reconstruct-detected-list">{analysis.objects.map((object, index) => <div className="reconstruct-detected-item" key={index}><span className="reconstruct-detected-swatch" style={{ background: object.color }}/><div><b>{object.name}</b><small>{object.width} × {object.depth} × {object.height} mm · {Math.round(object.confidence * 100)}% confidence</small></div></div>)}</div> : <div className="reconstruct-tip">No movable furniture was detected. The room shell will still be created.</div>}
+        <div className="reconstruct-analysis-meta"><span>{analysis.objects.length} objects · {analysis.openings.length} openings detected</span><span>{modelName}</span></div>
+        {analysis.objects.length > 0 || analysis.openings.length > 0 ? <div className="reconstruct-detected-list">{analysis.objects.map((object, index) => <div className="reconstruct-detected-item" key={'object-' + index}><span className="reconstruct-detected-swatch" style={{ background: object.color }}/><div><b>{object.name}</b><small>{object.width} × {object.depth} × {object.height} mm · {Math.round(object.confidence * 100)}% confidence</small></div></div>)}{analysis.openings.map((opening, index) => <div className="reconstruct-detected-item" key={'opening-' + index}><span className="reconstruct-detected-swatch" style={{ background: opening.kind === 'door' ? '#92765d' : '#9fc8df' }}/><div><b>{opening.kind === 'door' ? 'Door' : 'Window'} · {opening.wall} wall</b><small>{opening.width} × {opening.height} mm · {Math.round(opening.confidence * 100)}% confidence</small></div></div>)}</div> : <div className="reconstruct-tip">No furniture or openings were confidently detected. The room shell will still be created.</div>}
         {analysis.notes?.length > 0 && <div className="reconstruct-notes"><b>AI notes</b>{analysis.notes.map((note, index) => <p key={index}>{note}</p>)}</div>}
         <div className="reconstruct-warning"><b>Estimated reconstruction</b><span>These are approximate box placeholders based on image analysis, not a precise 3D scan or photogrammetry model. Review dimensions and positions in the editor.</span></div>
         <div className="reconstruct-actions"><button className="reconstruct-secondary" onClick={() => setStep(3)}><ArrowLeft size={16}/> Adjust scale</button><button className="reconstruct-primary" onClick={createScene}>Create editable 3D scene <Check size={16}/></button></div>
