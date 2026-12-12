@@ -119,7 +119,7 @@ Return ONLY valid JSON with this shape:
 {
  "summary":"short room description",
  "objects":[{"name":"Bed","kind":"bed","width":1600,"height":550,"depth":2000,"x":-700,"y":275,"z":-500,"rotationY":0,"color":"#9b8067","confidence":0.8}],
- "openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"confidence":0.7}],
+ "openings":[{"kind":"window","wall":"back","width":1200,"height":1100,"sillHeight":900,"centerAlongWall":0,"confidence":0.7}],
  "notes":["uncertain details or assumptions"]
 }
 Confidence must be a number from 0 to 1. Use conservative estimates. If a detail cannot be determined, explain it in notes.`
