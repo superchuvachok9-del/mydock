@@ -27,7 +27,11 @@ function buildDraft(mode: ReconstructionMode, width: number, depth: number, star
   add('Back wall', [w,height,70], [0,height/2,-d/2+35], '#e3e7eb')
   add('Left wall', [70,height,d], [-w/2+35,height/2,0], '#d9e0e7')
   add('Right wall', [70,height,d], [w/2-35,height/2,0], '#d9e0e7')
-  add('Ceiling panel', [w,50,d], [0,height+25,0], '#f0f2f4')
+  add('Ceiling edge · left', [70,45,d], [-w/2+35,height+22,0], '#e9edf1')
+  add('Ceiling edge · right', [70,45,d], [w/2-35,height+22,0], '#e9edf1')
+  add('Ceiling edge · back', [w,45,70], [0,height+22,-d/2+35], '#e9edf1')
+  add('Ceiling edge · front', [w,45,70], [0,height+22,d/2-35], '#e9edf1')
+  add('Door panel', [45,2050,900], [-w/2+85,1025,d*0.2], '#9b8067')
   add('Window frame', [Math.min(1400,w*0.42),1100,45], [0,height*0.58,-d/2+95], '#9fb5c7')
   add('Window glass', [Math.min(1280,w*0.38),980,18], [0,height*0.58,-d/2+122], '#b8d2e3')
   if (mode !== 'room') {
