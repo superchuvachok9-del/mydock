@@ -227,6 +227,94 @@ app.post('/api/reconstruct', async (req, res) => {
   }
 })
 
+
+const assistantRequests = new Map()
+app.post('/api/assistant/command', async (req, res) => {
+  if (!apiKey) return res.status(503).json({ error: 'OpenRouter API key is not configured. Add it to .env and restart ROOMCRAFT.' })
+  const now = Date.now()
+  const key = req.ip || 'local'
+  const previous = (assistantRequests.get(key) || []).filter(time => now - time < 60_000)
+  if (previous.length >= 12) return res.status(429).json({ error: 'Too many AI requests. Please wait a minute.' })
+  previous.push(now); assistantRequests.set(key, previous)
+
+  const { message, room, objects } = req.body || {}
+  if (typeof message !== 'string' || !message.trim() || message.length > 2000) return res.status(400).json({ error: 'Enter a command up to 2000 characters.' })
+  if (!room || !['width','depth','height'].every(k => Number.isFinite(Number(room[k])) && Number(room[k]) >= 500)) return res.status(400).json({ error: 'Room dimensions are invalid.' })
+  if (!Array.isArray(objects) || objects.length > 250) return res.status(400).json({ error: 'Scene data is invalid.' })
+
+  const dimensions = { width: Math.min(30000, Number(room.width)), depth: Math.min(30000, Number(room.depth)), height: Math.min(6000, Number(room.height)) }
+  const scene = objects.slice(0, 250).map(o => ({
+    id: Number(o.id), name: String(o.name || '').slice(0, 80), type: o.type,
+    size: Array.isArray(o.size) ? o.size.slice(0,3).map(Number) : [],
+    position: Array.isArray(o.position) ? o.position.slice(0,3).map(Number) : [],
+    rotation: Array.isArray(o.rotation) ? o.rotation.slice(0,3).map(Number) : [],
+  }))
+  const systemPrompt = `You are ROOMCRAFT, an assistant that edits a real 3D interior scene. You must return ONLY a valid JSON object with this schema:
+{"reply":"short natural-language answer in the user's language","operations":[...]}
+Supported operations:
+1) Create one or more objects: {"action":"create","object":{"name":"Chair seat","type":"box","size":[450,60,450],"position":[0,450,0],"rotation":[0,0,0],"color":"#9b7958"}}
+2) Update an existing object by its exact numeric id: {"action":"update","id":12,"position":[100,0,200],"rotation":[0,1.57,0],"size":[...],"color":"#hex"}
+3) Delete an existing object: {"action":"delete","id":12}
+All dimensions, positions and sizes are MILLIMETERS. Rotation is RADIANS. World axes: +X is right, -X left; +Z is toward the front/entrance, -Z back; +Y up. Room origin is floor center. A floor-standing object's position Y is its CENTER, usually size[1]/2. Room bounds X +/- ${dimensions.width/2}, Z +/- ${dimensions.depth/2}; floor Y=0, ceiling Y=${dimensions.height}.
+Current room: ${JSON.stringify(dimensions)}
+Current scene objects: ${JSON.stringify(scene)}
+Rules:
+- Understand natural language in Russian or English.
+- For "create a cube/block", create one box. For sphere create sphere. For a table, desk, chair, stool, bed, wardrobe or other furniture, create realistic editable furniture from multiple simple box/cylinder/sphere parts. Give each component a clear name. Keep parts touching/connected and dimensions plausible. A chair should include seat, backrest and four legs; table should include top and legs. Use up to 20 components for one furniture item.
+- Every created component must be a separate create operation. Use colors/materials that make sense and keep related parts visually consistent.
+- Respect explicit dimensions and units. Convert cm to mm, m to mm. If no dimensions specified, use realistic defaults.
+- If the user specifies coordinates, obey them. If user says "to the right/left/behind/in front of/near/next to [object]", infer position relative to that named object using its size and current position. If the reference object is missing or ambiguous, ask a short question and make NO changes.
+- Avoid placing new objects through existing objects. If no position is given, choose a clear spot near the center of the room, not overlapping existing objects.
+- Never invent IDs. Updates/deletes may only target IDs in current scene.
+- Do not modify or delete existing objects unless explicitly asked. If an existing item is referenced by name, match it carefully.
+- Keep all objects within room bounds where possible. If a request is impossible or ambiguous, ask a clarification in reply and return an empty operations array.
+- Do not claim that an action was completed unless you return the corresponding operation(s).
+- Limit to 40 total operations. Return valid JSON only, no markdown.`
+  try {
+    const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'ROOMCRAFT AI Assistant' },
+      body: JSON.stringify({
+        model, temperature: 0.15, max_tokens: 3000,
+        reasoning: { max_tokens: 256, exclude: true },
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: message.trim() }],
+      }),
+      signal: AbortSignal.timeout(90000),
+    })
+    const payload = await upstream.json().catch(() => ({}))
+    if (!upstream.ok) throw new Error(String(payload?.error?.message || ('OpenRouter returned HTTP ' + upstream.status)).slice(0, 350))
+    const content = payload?.choices?.[0]?.message?.content
+    const parsed = extractJson(content)
+    if (!parsed || typeof parsed.reply !== 'string' || !Array.isArray(parsed.operations)) throw new Error('The AI response has an unexpected structure.')
+    const allowedIds = new Set(scene.map(o => o.id).filter(Number.isInteger))
+    const clamp = (n, min, max, fallback) => Number.isFinite(Number(n)) ? Math.min(max, Math.max(min, Number(n))) : fallback
+    const operations = parsed.operations.slice(0, 40).flatMap(op => {
+      if (op?.action === 'create' && op.object && ['box','sphere','cylinder'].includes(op.object.type)) {
+        const item = op.object
+        const size = Array.isArray(item.size) ? [0,1,2].map(i => clamp(item.size[i], 10, 10000, 300)) : [300,300,300]
+        const position = Array.isArray(item.position) ? [0,1,2].map(i => clamp(item.position[i], i===1 ? size[1]/2 : i===0 ? -dimensions.width/2+size[0]/2 : -dimensions.depth/2+size[2]/2, i===1 ? dimensions.height-size[1]/2 : i===0 ? dimensions.width/2-size[0]/2 : dimensions.depth/2-size[2]/2, i===1 ? size[1]/2 : 0)) : [0,size[1]/2,0]
+        const rotation = Array.isArray(item.rotation) ? [0,1,2].map(i => clamp(item.rotation[i], -Math.PI*4, Math.PI*4, 0)) : [0,0,0]
+        return [{ action:'create', object:{ name: typeof item.name==='string' ? item.name.slice(0,80) : 'AI object', type:item.type, size, position, rotation, color:typeof item.color==='string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#b99a78' } }]
+      }
+      if (op?.action === 'update' && allowedIds.has(Number(op.id))) {
+        const clean = { action:'update', id:Number(op.id) }
+        if (Array.isArray(op.position) && op.position.length===3 && op.position.every(Number.isFinite)) clean.position = op.position.map(Number)
+        if (Array.isArray(op.rotation) && op.rotation.length===3 && op.rotation.every(Number.isFinite)) clean.rotation = op.rotation.map(Number)
+        if (Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10&&n<=10000)) clean.size = op.size.map(Number)
+        if (typeof op.color==='string' && /^#[0-9a-f]{6}$/i.test(op.color)) clean.color = op.color
+        return Object.keys(clean).length>2 ? [clean] : []
+      }
+      if (op?.action === 'delete' && allowedIds.has(Number(op.id))) return [{ action:'delete', id:Number(op.id) }]
+      return []
+    })
+    res.json({ reply: parsed.reply.slice(0, 1200), operations, model })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown AI assistant error.'
+    res.status(502).json({ error: message.slice(0, 500) })
+  }
+})
+
 app.listen(port, '127.0.0.1', () => {
   console.log(`ROOMCRAFT AI API listening on http://127.0.0.1:${port}`)
   console.log(`OpenRouter model: ${model}`)
