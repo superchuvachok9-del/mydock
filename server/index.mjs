@@ -237,7 +237,7 @@ app.post('/api/assistant/command', async (req, res) => {
   if (previous.length >= 12) return res.status(429).json({ error: 'Too many AI requests. Please wait a minute.' })
   previous.push(now); assistantRequests.set(key, previous)
 
-  const { message, room, objects } = req.body || {}
+  const { message, room, objects, history, selectedId } = req.body || {}
   if (typeof message !== 'string' || !message.trim() || message.length > 2000) return res.status(400).json({ error: 'Enter a command up to 2000 characters.' })
   if (!room || !['width','depth','height'].every(k => Number.isFinite(Number(room[k])) && Number(room[k]) >= 500)) return res.status(400).json({ error: 'Room dimensions are invalid.' })
   if (!Array.isArray(objects) || objects.length > 250) return res.status(400).json({ error: 'Scene data is invalid.' })
@@ -248,6 +248,7 @@ app.post('/api/assistant/command', async (req, res) => {
     size: Array.isArray(o.size) ? o.size.slice(0,3).map(Number) : [],
     position: Array.isArray(o.position) ? o.position.slice(0,3).map(Number) : [],
     rotation: Array.isArray(o.rotation) ? o.rotation.slice(0,3).map(Number) : [],
+    selected: Number(o.id) === Number(selectedId),
   }))
   const systemPrompt = `You are ROOMCRAFT, an assistant that edits a real 3D interior scene. You must return ONLY a valid JSON object with this schema:
 {"reply":"short natural-language answer in the user's language","operations":[...]}
@@ -257,7 +258,7 @@ Supported operations:
 3) Delete an existing object: {"action":"delete","id":12}
 All dimensions, positions and sizes are MILLIMETERS. Rotation is RADIANS. World axes: +X is right, -X left; +Z is toward the front/entrance, -Z back; +Y up. Room origin is floor center. A floor-standing object's position Y is its CENTER, usually size[1]/2. Room bounds X +/- ${dimensions.width/2}, Z +/- ${dimensions.depth/2}; floor Y=0, ceiling Y=${dimensions.height}.
 Current room: ${JSON.stringify(dimensions)}
-Current scene objects: ${JSON.stringify(scene)}
+Current scene objects (selected=true means the currently selected item): ${JSON.stringify(scene)}
 Rules:
 - Understand natural language in Russian or English.
 - For "create a cube/block", create one box. For sphere create sphere. For a table, desk, chair, stool, bed, wardrobe or other furniture, create realistic editable furniture from multiple simple box/cylinder/sphere parts. Give each component a clear name. Keep parts touching/connected and dimensions plausible. A chair should include seat, backrest and four legs; table should include top and legs. Use up to 20 components for one furniture item.
@@ -278,7 +279,11 @@ Rules:
         model, temperature: 0.15, max_tokens: 3000,
         reasoning: { max_tokens: 256, exclude: true },
         response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: message.trim() }],
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...(Array.isArray(history) ? history.slice(-8).filter(item => ['user','assistant'].includes(item?.role) && typeof item?.content === 'string').map(item => ({ role:item.role, content:item.content.slice(0,2000) })) : []),
+          { role: 'user', content: message.trim() },
+        ],
       }),
       signal: AbortSignal.timeout(90000),
     })
