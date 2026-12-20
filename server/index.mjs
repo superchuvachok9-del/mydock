@@ -297,16 +297,28 @@ Rules:
     const operations = parsed.operations.slice(0, 40).flatMap(op => {
       if (op?.action === 'create' && op.object && ['box','sphere','cylinder'].includes(op.object.type)) {
         const item = op.object
-        const size = Array.isArray(item.size) ? [0,1,2].map(i => clamp(item.size[i], 10, 10000, 300)) : [300,300,300]
+        const size = Array.isArray(item.size) ? [
+          clamp(item.size[0], 10, dimensions.width, Math.min(300, dimensions.width)),
+          clamp(item.size[1], 10, dimensions.height, Math.min(300, dimensions.height)),
+          clamp(item.size[2], 10, dimensions.depth, Math.min(300, dimensions.depth)),
+        ] : [300,300,300]
         const position = Array.isArray(item.position) ? [0,1,2].map(i => clamp(item.position[i], i===1 ? size[1]/2 : i===0 ? -dimensions.width/2+size[0]/2 : -dimensions.depth/2+size[2]/2, i===1 ? dimensions.height-size[1]/2 : i===0 ? dimensions.width/2-size[0]/2 : dimensions.depth/2-size[2]/2, i===1 ? size[1]/2 : 0)) : [0,size[1]/2,0]
         const rotation = Array.isArray(item.rotation) ? [0,1,2].map(i => clamp(item.rotation[i], -Math.PI*4, Math.PI*4, 0)) : [0,0,0]
         return [{ action:'create', object:{ name: typeof item.name==='string' ? item.name.slice(0,80) : 'AI object', type:item.type, size, position, rotation, color:typeof item.color==='string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#b99a78' } }]
       }
       if (op?.action === 'update' && allowedIds.has(Number(op.id))) {
+        const current = scene.find(item => item.id === Number(op.id))
         const clean = { action:'update', id:Number(op.id) }
-        if (Array.isArray(op.position) && op.position.length===3 && op.position.every(Number.isFinite)) clean.position = op.position.map(Number)
-        if (Array.isArray(op.rotation) && op.rotation.length===3 && op.rotation.every(Number.isFinite)) clean.rotation = op.rotation.map(Number)
-        if (Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10&&n<=10000)) clean.size = op.size.map(Number)
+        const requestedSize = Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10)
+          ? [clamp(op.size[0],10,dimensions.width,current?.size[0]||300),clamp(op.size[1],10,dimensions.height,current?.size[1]||300),clamp(op.size[2],10,dimensions.depth,current?.size[2]||300)]
+          : current?.size || [300,300,300]
+        if (Array.isArray(op.position) && op.position.length===3 && op.position.every(Number.isFinite)) clean.position = [
+          clamp(op.position[0],-dimensions.width/2+requestedSize[0]/2,dimensions.width/2-requestedSize[0]/2,current?.position[0]||0),
+          clamp(op.position[1],requestedSize[1]/2,dimensions.height-requestedSize[1]/2,current?.position[1]||requestedSize[1]/2),
+          clamp(op.position[2],-dimensions.depth/2+requestedSize[2]/2,dimensions.depth/2-requestedSize[2]/2,current?.position[2]||0),
+        ]
+        if (Array.isArray(op.rotation) && op.rotation.length===3 && op.rotation.every(Number.isFinite)) clean.rotation = op.rotation.map(n=>clamp(n,-Math.PI*4,Math.PI*4,0))
+        if (Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10)) clean.size = requestedSize
         if (typeof op.color==='string' && /^#[0-9a-f]{6}$/i.test(op.color)) clean.color = op.color
         return Object.keys(clean).length>2 ? [clean] : []
       }
