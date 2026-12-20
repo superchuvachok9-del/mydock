@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus } from 'lucide-react'
+import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus, MessageCircle, Send, Sparkles } from 'lucide-react'
 import * as THREE from 'three'
 import { deleteLibraryProject, listLibraryProjects, loadLibraryProject, saveLibraryProject, type LibraryProject } from './projectLibrary'
 import { createProjectFile, parseProjectFile } from './projectFormat'
@@ -213,6 +213,11 @@ function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = 
 export default function App() {
   const [screen,setScreen] = useState<'home'|'editor'>('home')
   const [reconstructionOpen,setReconstructionOpen] = useState(false)
+  const [aiOpen,setAiOpen] = useState(false)
+  const [aiDraft,setAiDraft] = useState('')
+  const [aiLoading,setAiLoading] = useState(false)
+  const [aiMessages,setAiMessages] = useState<{role:'user'|'assistant';content:string}[]>([{role:'assistant',content:'Hi! I can create shapes and editable furniture, place objects by coordinates or relative to other items, and modify the current scene. What should we build?'}])
+  const aiScrollRef = useRef<HTMLDivElement>(null)
   const [activeProjectId,setActiveProjectId] = useState<string|null>(() => readAutosave() ? 'legacy' : null)
   const [recentProjects,setRecentProjects] = useState<LibraryProject<ProjectSnapshot>[]>([])
   const [projectSearch,setProjectSearch] = useState('')
@@ -332,6 +337,48 @@ export default function App() {
   const toMM = (v:number) => v*factor
   const commit = (next:Part[]) => { setHistory(h => ({past:[...h.past.slice(-60),parts],future:[]})); setParts(next); setMessage('Unsaved changes') }
   const undo = () => { if (!history.past.length) return; setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
+  const sendAiMessage = async () => {
+    const prompt = aiDraft.trim()
+    if (!prompt || aiLoading) return
+    const historyForRequest = aiMessages.slice(-8).map(item => ({ role:item.role, content:item.content }))
+    setAiMessages(current => [...current, { role:'user', content:prompt }])
+    setAiDraft('')
+    setAiLoading(true)
+    try {
+      const response = await fetch('/api/assistant/command', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ message:prompt, history:historyForRequest, selectedId, room, objects:parts.map(({id,name,type,size,position,rotation,color})=>({id,name,type,size,position,rotation,color})) })
+      })
+      const payload = await response.json().catch(()=>({}))
+      if (!response.ok) throw new Error(payload.error || 'AI assistant request failed.')
+      const operations = Array.isArray(payload.operations) ? payload.operations : []
+      let next = [...parts]
+      let nextIdValue = nextId
+      let createdFirst:number|null = null
+      for (const operation of operations) {
+        if (operation.action === 'create' && operation.object) {
+          const object = operation.object
+          const part:Part = { id:nextIdValue++, name:String(object.name||'AI object'), type:object.type, size:object.size as [number,number,number], position:object.position as [number,number,number], rotation:object.rotation as [number,number,number], color:String(object.color||'#b99a78') }
+          if (createdFirst===null) createdFirst=part.id
+          next.push(part)
+        } else if (operation.action === 'update') {
+          next = next.map(part => part.id===operation.id ? {...part, ...(operation.position?{position:operation.position}:{}), ...(operation.rotation?{rotation:operation.rotation}:{}), ...(operation.size?{size:operation.size}:{}), ...(operation.color?{color:operation.color}:{})} : part)
+        } else if (operation.action === 'delete') {
+          next = next.filter(part => part.id!==operation.id)
+        }
+      }
+      if (operations.length) {
+        commit(next)
+        setNextId(nextIdValue)
+        if (createdFirst!==null) setSelectedId(createdFirst)
+        else if (selectedId!==null && !next.some(part=>part.id===selectedId)) setSelectedId(null)
+        setMessage('AI changes applied')
+      }
+      setAiMessages(current=>[...current,{role:'assistant',content:String(payload.reply|| (operations.length?'Done. Changes applied to the scene.':'I could not make that change.'))}])
+    } catch (error) {
+      setAiMessages(current=>[...current,{role:'assistant',content:error instanceof Error?error.message:'Something went wrong. Please try again.'}])
+    } finally { setAiLoading(false) }
+  }
   const redo = () => { if (!history.future.length) return; setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
   const addPart = (type: Exclude<ShapeType,'model'>) => {
     const names = {box:'Block',sphere:'Sphere',cylinder:'Cylinder'}
@@ -618,6 +665,7 @@ export default function App() {
       <div className="top-actions">
         <button className="icon-button" title="Undo" onClick={undo} disabled={!history.past.length}><Undo2 size={17}/></button>
         <button className="icon-button" title="Redo" onClick={redo} disabled={!history.future.length}><Redo2 size={17}/></button><span className="top-divider"/>
+        <button className="subtle-button ai-open-button" onClick={()=>setAiOpen(v=>!v)}><Sparkles size={15}/> AI Assistant</button>
         <button className="subtle-button" onClick={()=>setReconstructionOpen(true)}><Images size={15}/> Reconstruct</button>
         <button className="subtle-button" onClick={returnHome}><HouseGlyph/> Home</button>
         <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
@@ -713,6 +761,20 @@ export default function App() {
         <div className="inspector-bottom"><Settings2 size={15}/> Object properties</div>
       </aside>
     </div>
+    {aiOpen && <aside className="ai-chat-panel">
+      <header className="ai-chat-header"><div className="ai-chat-title-icon"><Sparkles size={16}/></div><div><b>ROOMCRAFT AI</b><small>Scene assistant</small></div><button className="ai-chat-close" onClick={()=>setAiOpen(false)} title="Close assistant"><X size={17}/></button></header>
+      <div className="ai-chat-context"><span className="ai-context-dot"/>{parts.length} scene objects <span>·</span> {room.width} × {room.depth} mm room</div>
+      <div className="ai-chat-messages" ref={aiScrollRef}>
+        {aiMessages.map((item,index)=><div className={'ai-message '+item.role} key={index}><div className="ai-message-avatar">{item.role==='assistant'?<Sparkles size={13}/>:<span>Y</span>}</div><div className="ai-message-bubble">{item.content}</div></div>)}
+        {aiLoading&&<div className="ai-message assistant"><div className="ai-message-avatar"><Sparkles size={13}/></div><div className="ai-message-bubble ai-typing">Working with the scene…</div></div>}
+      </div>
+      <div className="ai-chat-suggestions"><button onClick={()=>setAiDraft('Create a wooden chair near the center of the room')}>Create a chair</button><button onClick={()=>setAiDraft('Create a sphere with 300 mm diameter')}>Add a sphere</button></div>
+      <form className="ai-chat-compose" onSubmit={event=>{event.preventDefault();void sendAiMessage()}}>
+        <textarea value={aiDraft} onChange={event=>setAiDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void sendAiMessage()}}} placeholder="Describe what to create or change…" rows={2} disabled={aiLoading}/>
+        <button type="submit" disabled={!aiDraft.trim()||aiLoading} title="Send message"><Send size={16}/></button>
+      </form>
+      <div className="ai-chat-footnote">AI-generated changes are editable and can be undone with Ctrl+Z.</div>
+    </aside>}
     <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.4.0</span></footer>
     {reconstructionOpen && <ReconstructionPanel onClose={()=>setReconstructionOpen(false)} onCreate={applyReconstructionDraft}/>}
   </main>
