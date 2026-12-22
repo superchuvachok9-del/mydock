@@ -173,7 +173,7 @@ function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace
     group.rotation.set(0, 0, 0)
     group.scale.set(1, 1, 1)
     group.updateMatrixWorld(true)
-  }, [selectedIds.join(','), parts])
+  }, [selectedIds.join(',')])
   if (selectedParts.length < 2 || mode === 'select') return null
   const begin = () => {
     const group = groupRef.current
@@ -189,9 +189,9 @@ function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace
     })
     onStart()
   }
-  const finish = () => {
+  const applyTransform = () => {
     const group = groupRef.current
-    if (!group) return
+    if (!group || !startObjects.current.length) return
     group.updateMatrixWorld(true)
     const delta = group.matrixWorld.clone().multiply(startGroupMatrix.current.clone().invert())
     const updates = startObjects.current.map(item => {
@@ -207,6 +207,9 @@ function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace
       }
     })
     onTransform(updates)
+  }
+  const finish = () => {
+    applyTransform()
     startObjects.current = []
     onEnd()
   }
@@ -219,6 +222,7 @@ function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace
     space={transformSpace}
     size={1.15}
     onMouseDown={begin}
+    onObjectChange={applyTransform}
     onMouseUp={finish}
   /></>
 }
