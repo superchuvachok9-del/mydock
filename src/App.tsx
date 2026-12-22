@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
-import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
+import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus, Send, Sparkles } from 'lucide-react'
 import * as THREE from 'three'
@@ -153,59 +153,6 @@ function RoomShell({ room }: { room: Room }) {
     <lineSegments position={[0,0.001,0]}><edgesGeometry args={[new THREE.BoxGeometry(w,0.002,d)]} /><lineBasicMaterial color="#b9c5d0" /></lineSegments>
   </group>
 }
-function FlyCamera({ controlsRef }: { controlsRef: RefObject<any> }) {
-  const { camera, gl } = useThree()
-  const keys = useRef(new Set<string>())
-  useEffect(() => {
-    const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target.tagName))
-    const down = (event: KeyboardEvent) => {
-      if (isTyping(event.target)) return
-      const key = event.key.toLowerCase()
-      if (['w','a','s','d',' ','shift'].includes(key)) {
-        keys.current.add(key)
-        event.preventDefault()
-      }
-    }
-    const up = (event: KeyboardEvent) => keys.current.delete(event.key.toLowerCase())
-    const clear = () => keys.current.clear()
-    // Capture keyboard input even when the canvas itself has no focus.
-    document.addEventListener('keydown', down, true)
-    document.addEventListener('keyup', up, true)
-    window.addEventListener('blur', clear)
-    const canvas = gl.domElement
-    canvas.tabIndex = 0
-    return () => {
-      document.removeEventListener('keydown', down, true)
-      document.removeEventListener('keyup', up, true)
-      window.removeEventListener('blur', clear)
-    }
-  }, [gl])
-  useFrame((_, delta) => {
-    const pressed = keys.current
-    if (!pressed.size) return
-    const forward = new THREE.Vector3()
-    camera.getWorldDirection(forward)
-    forward.y = 0
-    if (forward.lengthSq() > 0) forward.normalize()
-    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0,1,0)).normalize()
-    const movement = new THREE.Vector3()
-    if (pressed.has('w')) movement.add(forward)
-    if (pressed.has('s')) movement.sub(forward)
-    if (pressed.has('d')) movement.add(right)
-    if (pressed.has('a')) movement.sub(right)
-    if (pressed.has(' ')) movement.y += 1
-    if (pressed.has('shift')) movement.y -= 1
-    if (!movement.lengthSq()) return
-    movement.normalize().multiplyScalar(Math.min(delta, 0.05) * 4.5)
-    camera.position.add(movement)
-    const controls = controlsRef.current
-    if (controls?.target) {
-      controls.target.add(movement)
-      controls.update()
-    }
-  })
-  return null
-}
 function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, onTransform, onStart, onEnd, controlsRef }: {
   parts: Part[]; selectedId: number | null; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room; onSelect: (id: number|null) => void
   onTransform: (id: number,p: [number,number,number],r: [number,number,number],s: [number,number,number]) => void
@@ -217,7 +164,6 @@ function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, 
     <RoomShell room={room} />
     {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
     <Grid position={[0,-0.006,0]} args={[20,20]} cellSize={0.1} cellThickness={0.45} cellColor="#d7dfe6" sectionSize={1} sectionThickness={0.8} sectionColor="#bdc9d5" fadeDistance={14} infiniteGrid />
-    <FlyCamera controlsRef={controlsRef} />
     <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.08} maxDistance={80} enableDamping dampingFactor={0.08} rotateSpeed={0.8} panSpeed={0.9} zoomSpeed={0.9} mouseButtons={{ LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />
   </Canvas>
 }
@@ -287,6 +233,7 @@ export default function App() {
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
   const clipboardRef = useRef<Part|null>(null)
   const [collapsedFolders,setCollapsedFolders] = useState<string[]>([])
+  const draggedPartId = useRef<number | null>(null)
   const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
   const [projectName,setProjectName] = useState(() => readAutosave()?.projectName ?? 'Untitled project')
   const [photos,setPhotos] = useState<ReferencePhoto[]>(() => readAutosave()?.photos ?? [])
@@ -483,6 +430,33 @@ export default function App() {
   }
   const moveToFolder = (id: number, folder: string) => {
     commit(parts.map(part => part.id === id ? { ...part, folder: folder || undefined } : part))
+  }
+  const reorderPart = (targetId: number, targetFolder?: string) => {
+    const sourceId = draggedPartId.current
+    draggedPartId.current = null
+    if (sourceId === null || sourceId === targetId) return
+    const source = parts.find(part => part.id === sourceId)
+    const target = parts.find(part => part.id === targetId)
+    if (!source || !target) return
+    const next = parts.filter(part => part.id !== sourceId)
+    const index = next.findIndex(part => part.id === targetId)
+    next.splice(index < 0 ? next.length : index, 0, { ...source, folder: targetFolder === undefined ? target.folder : (targetFolder || undefined) })
+    commit(next)
+    setSelectedId(sourceId)
+  }
+  const dropIntoFolder = (folder: string) => {
+    const id = draggedPartId.current
+    draggedPartId.current = null
+    if (id === null) return
+    moveToFolder(id, folder)
+    setSelectedId(id)
+  }
+  const dropToRoot = () => {
+    const id = draggedPartId.current
+    draggedPartId.current = null
+    if (id === null) return
+    moveToFolder(id, '')
+    setSelectedId(id)
   }
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -779,17 +753,18 @@ export default function App() {
           <div className="panel-separator"/>
           <div className="panel-heading layer-heading"><span>SCENE OBJECTS</span><span className="count-pill">{parts.length}</span></div>
           <div className="folder-actions"><button className="folder-create-button" onClick={createFolder} disabled={!selected}><FolderOpen size={14}/> Group selected</button></div>
-          <div className="object-list">
+          <div className="object-list" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); dropToRoot() }}>
             {[...new Set(parts.map(part => part.folder).filter((folder): folder is string => Boolean(folder)))].map(folder => {
               const members = parts.filter(part => part.folder === folder)
               const collapsed = collapsedFolders.includes(folder)
               return <div className="object-folder" key={folder}>
-                <button className="object-folder-heading" onClick={() => setCollapsedFolders(current => collapsed ? current.filter(value => value !== folder) : [...current, folder])}><FolderOpen size={14}/><b>{folder}</b><span>{members.length}</span><span>{collapsed ? '▸' : '▾'}</span></button>
-                {!collapsed && members.map(p => <div key={p.id} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button><button className="folder-remove-button" title="Remove from folder" onClick={() => moveToFolder(p.id, '')}>×</button></div>)}
+                <button className="object-folder-heading" onClick={() => setCollapsedFolders(current => collapsed ? current.filter(value => value !== folder) : [...current, folder])} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropIntoFolder(folder) }}><FolderOpen size={14}/><b>{folder}</b><span>{members.length}</span><span>{collapsed ? '▸' : '▾'}</span></button>
+                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); reorderPart(p.id, folder) }} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
               </div>
             })}
-            {parts.filter(part => !part.folder).map(p => <div key={p.id} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); reorderPart(p.id, '') }} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
             {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}
+            {parts.length>0&&<div className="object-drop-root" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropToRoot() }}>Drop here to move out of a folder</div>}
           </div>
           <div className="left-footer"><Layers3 size={15}/> Scene hierarchy <span className="footer-spacer"/><span>{parts.length} items</span></div>
         </> : leftTab==='photos' ? <>
