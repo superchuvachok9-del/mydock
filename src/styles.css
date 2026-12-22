@@ -362,3 +362,19 @@ button{color:inherit}
 .ai-chat-footnote{flex:none;padding:8px 14px 11px;color:#a0a598;font-size:8px;line-height:1.4}
 @media(max-width:900px){.ai-chat-panel{width:330px}}
 @media(max-width:620px){.ai-chat-panel{top:52px;bottom:24px;width:min(100%,390px);box-shadow:-8px 0 28px rgba(32,42,32,.14)}}
+
+
+/* Scene organization */
+.folder-actions { display:flex; padding: 0 12px 8px; }
+.folder-create-button { display:flex; align-items:center; gap:7px; width:100%; border:1px solid var(--border, #dce2e8); border-radius:7px; padding:8px 10px; background:transparent; color:inherit; font:inherit; font-size:12px; cursor:pointer; }
+.folder-create-button:hover:not(:disabled) { background:rgba(120,140,160,.10); }
+.folder-create-button:disabled { opacity:.4; cursor:not-allowed; }
+.object-folder { margin:2px 7px 5px; }
+.object-folder-heading { display:flex; align-items:center; gap:8px; width:100%; padding:8px 7px; border:0; border-radius:6px; background:rgba(120,140,160,.10); color:inherit; text-align:left; font:inherit; font-size:12px; cursor:pointer; }
+.object-folder-heading b { flex:1; font-weight:600; }
+.object-folder-heading span { color:var(--muted, #7d8995); font-size:11px; }
+.object-folder .object-row-wrap { padding-left:10px; position:relative; }
+.folder-remove-button { flex:0 0 25px; border:0; background:transparent; color:var(--muted, #7d8995); font-size:18px; cursor:pointer; }
+.folder-remove-button:hover { color:#c34d4d; }
+.object-folder .object-row-wrap { display:flex; align-items:center; }
+.object-folder .object-row { min-width:0; flex:1; }
