@@ -378,3 +378,13 @@ button{color:inherit}
 .folder-remove-button:hover { color:#c34d4d; }
 .object-folder .object-row-wrap { display:flex; align-items:center; }
 .object-folder .object-row { min-width:0; flex:1; }
+
+/* Scene hierarchy drag-and-drop */
+.object-row-wrap[draggable="true"]{cursor:grab;transition:background .12s,outline-color .12s}
+.object-row-wrap[draggable="true"]:active{cursor:grabbing}
+.object-row-wrap[draggable="true"]:hover{outline:1px solid rgba(105,125,105,.24)}
+.object-drag-grip{flex:0 0 13px;color:#a0a79b;font-size:15px;line-height:1;cursor:grab}
+.object-row-wrap[draggable="true"]:hover .object-drag-grip{color:#66745f}
+.object-folder-heading{transition:background .12s,outline-color .12s}
+.object-folder-heading:hover{background:rgba(105,125,105,.16)}
+.object-drop-root{margin:8px 2px 3px;padding:9px 7px;border:1px dashed #cbd2c6;border-radius:5px;color:#92998d;text-align:center;font-size:9px}
