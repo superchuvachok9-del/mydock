@@ -261,22 +261,23 @@ Current room: ${JSON.stringify(dimensions)}
 Current scene objects (selected=true means the currently selected item): ${JSON.stringify(scene)}
 Rules:
 - Understand natural language in Russian or English.
-- For "create a cube/block", create one box. For sphere create sphere. For a table, desk, chair, stool, bed, wardrobe or other furniture, create realistic editable furniture from multiple simple box/cylinder/sphere parts. Give each component a clear name. Keep parts touching/connected and dimensions plausible. A chair should include seat, backrest and four legs; table should include top and legs. Use up to 20 components for one furniture item.
-- Every created component must be a separate create operation. Use colors/materials that make sense and keep related parts visually consistent.
-- Respect explicit dimensions and units. Convert cm to mm, m to mm. If no dimensions specified, use realistic defaults.
-- If the user specifies coordinates, obey them. If user says "to the right/left/behind/in front of/near/next to [object]", infer position relative to that named object using its size and current position. If the reference object is missing or ambiguous, ask a short question and make NO changes.
-- Avoid placing new objects through existing objects. If no position is given, choose a clear spot near the center of the room, not overlapping existing objects.
-- Never invent IDs. Updates/deletes may only target IDs in current scene.
-- Do not modify or delete existing objects unless explicitly asked. If an existing item is referenced by name, match it carefully.
-- Keep all objects within room bounds where possible. If a request is impossible or ambiguous, ask a clarification in reply and return an empty operations array.
-- Do not claim that an action was completed unless you return the corresponding operation(s).
-- Limit to 40 total operations. Return valid JSON only, no markdown.`
+- Understand that furniture is a CONSTRUCTION, not one primitive. For a wardrobe create a complete editable assembly: left/right side panels, top, bottom, back panel when appropriate, internal vertical partitions, shelves, hanging rail and doors/drawers only when requested or clearly implied. For a desk/table create a top and separate legs/supports; for a chair create seat, backrest and legs; for a bed create frame, headboard and mattress as separate parts.
+- Create every physical component as its own create operation using only box, cylinder or sphere. Use up to 40 components for one complex furniture item and up to 80 operations total. Do not output a single oversized box as a substitute for detailed furniture.
+- Use real-world plausible dimensions in millimeters. Default board thickness is 18 mm for ordinary cabinet furniture, 16 mm for thin backs, and 25–30 mm for substantial tops unless the user specifies otherwise. Keep all components aligned, connected and non-intersecting except where a real join/overlap is required.
+- Give every part a precise, human-readable name that includes the furniture name and component, e.g. "Wardrobe — left side", "Wardrobe — middle partition", "Wardrobe — shelf 1". Keep all parts of one piece of furniture together spatially. Use consistent colors across related components.
+- For wardrobes/cabinets, calculate internal clear dimensions after subtracting side panels and partitions. Shelves must fit between inner side faces; vertical partitions must sit between top and bottom panels; rails must be inside the compartment and oriented along its width. Place the back panel at the rear face. Doors are separate parts at the front face.
+- When the user asks to add, remove or move a part of existing furniture, inspect the current scene list and identify the exact target by its name and spatial cluster. Preserve all unrelated parts. For "add a divider/partition/shelf/drawer to [furniture]", create only the requested new components and place them inside that furniture's existing dimensions; do not rebuild or duplicate the whole furniture. For changing a compartment, update only the affected existing component IDs and create/delete only what is needed.
+- You may update existing objects by exact numeric ID. Never invent IDs. Use the current scene data to calculate dimensions and positions. If multiple similar furniture items make the target ambiguous, ask a short question and return no operations.
+- Respect explicit dimensions and units. Convert cm to mm and m to mm. If dimensions are omitted for a new furniture item, use sensible furniture defaults and state the assumed overall dimensions in the reply.
+- If the user specifies coordinates, obey them. For relative placement, calculate from the referenced object's position and size. If the reference is missing or ambiguous, ask a short question and make NO changes.
+- Avoid collisions with unrelated objects and keep parts within room bounds. Furniture components may touch or overlap slightly at joints, but should not float apart. If a request is impossible or ambiguous, ask a clarification and return an empty operations array.
+- Never claim that an action was completed unless the corresponding operations are returned. Limit output to 80 total operations. Return valid JSON only, no markdown.`
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'ROOMCRAFT AI Assistant' },
       body: JSON.stringify({
-        model, temperature: 0.15, max_tokens: 3000,
+        model, temperature: 0.12, max_tokens: 6000,
         reasoning: { max_tokens: 256, exclude: true },
         response_format: { type: 'json_object' },
         messages: [
@@ -294,7 +295,7 @@ Rules:
     if (!parsed || typeof parsed.reply !== 'string' || !Array.isArray(parsed.operations)) throw new Error('The AI response has an unexpected structure.')
     const allowedIds = new Set(scene.map(o => o.id).filter(Number.isInteger))
     const clamp = (n, min, max, fallback) => Number.isFinite(Number(n)) ? Math.min(max, Math.max(min, Number(n))) : fallback
-    const operations = parsed.operations.slice(0, 40).flatMap(op => {
+    const operations = parsed.operations.slice(0, 80).flatMap(op => {
       if (op?.action === 'create' && op.object && ['box','sphere','cylinder'].includes(op.object.type)) {
         const item = op.object
         const size = Array.isArray(item.size) ? [
