@@ -418,12 +418,14 @@ export default function App() {
     selectFromList(id, modifiers ?? { shiftKey: false, ctrlKey: false, metaKey: false })
   }
   const selectFromList = (id: number, event: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
-    const currentIndex = parts.findIndex(part => part.id === id)
+    const folders = [...new Set(parts.map(part => part.folder).filter((folder): folder is string => Boolean(folder)))]
+    const visibleParts = folders.flatMap(folder => collapsedFolders.includes(folder) ? [] : parts.filter(part => part.folder === folder)).concat(parts.filter(part => !part.folder))
+    const currentIndex = visibleParts.findIndex(part => part.id === id)
     if (event.shiftKey && selectionAnchor.current !== null) {
-      const anchorIndex = parts.findIndex(part => part.id === selectionAnchor.current)
-      if (anchorIndex >= 0) {
+      const anchorIndex = visibleParts.findIndex(part => part.id === selectionAnchor.current)
+      if (anchorIndex >= 0 && currentIndex >= 0) {
         const low = Math.min(anchorIndex, currentIndex), high = Math.max(anchorIndex, currentIndex)
-        const range = parts.slice(low, high + 1).map(part => part.id)
+        const range = visibleParts.slice(low, high + 1).map(part => part.id)
         setSelectedIds(range)
         setSelectedId(id)
         return
