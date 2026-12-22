@@ -154,42 +154,55 @@ function RoomShell({ room }: { room: Room }) {
   </group>
 }
 function FlyCamera({ controlsRef }: { controlsRef: RefObject<any> }) {
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
   const keys = useRef(new Set<string>())
   useEffect(() => {
+    const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target.tagName))
     const down = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLElement && (event.target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))) return
+      if (isTyping(event.target)) return
       const key = event.key.toLowerCase()
       if (['w','a','s','d',' ','shift'].includes(key)) {
         keys.current.add(key)
-        if (key === ' ') event.preventDefault()
+        event.preventDefault()
       }
     }
     const up = (event: KeyboardEvent) => keys.current.delete(event.key.toLowerCase())
     const clear = () => keys.current.clear()
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
+    // Capture keyboard input even when the canvas itself has no focus.
+    document.addEventListener('keydown', down, true)
+    document.addEventListener('keyup', up, true)
     window.addEventListener('blur', clear)
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', clear) }
-  }, [])
+    const canvas = gl.domElement
+    canvas.tabIndex = 0
+    return () => {
+      document.removeEventListener('keydown', down, true)
+      document.removeEventListener('keyup', up, true)
+      window.removeEventListener('blur', clear)
+    }
+  }, [gl])
   useFrame((_, delta) => {
-    const active = keys.current.size > 0
-    if (controlsRef.current) controlsRef.current.enabled = !active
-    if (!active) return
+    const pressed = keys.current
+    if (!pressed.size) return
     const forward = new THREE.Vector3()
     camera.getWorldDirection(forward)
     forward.y = 0
     if (forward.lengthSq() > 0) forward.normalize()
-    const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize()
-    const move = new THREE.Vector3()
-    if (keys.current.has('w')) move.add(forward)
-    if (keys.current.has('s')) move.sub(forward)
-    if (keys.current.has('d')) move.add(right)
-    if (keys.current.has('a')) move.sub(right)
-    if (keys.current.has(' ')) move.y += 1
-    if (keys.current.has('shift')) move.y -= 1
-    if (move.lengthSq()) camera.position.addScaledVector(move.normalize(), Math.min(delta, 0.05) * 3.2)
-    if (controlsRef.current) controlsRef.current.target.addScaledVector(move, Math.min(delta, 0.05) * 3.2)
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0,1,0)).normalize()
+    const movement = new THREE.Vector3()
+    if (pressed.has('w')) movement.add(forward)
+    if (pressed.has('s')) movement.sub(forward)
+    if (pressed.has('d')) movement.add(right)
+    if (pressed.has('a')) movement.sub(right)
+    if (pressed.has(' ')) movement.y += 1
+    if (pressed.has('shift')) movement.y -= 1
+    if (!movement.lengthSq()) return
+    movement.normalize().multiplyScalar(Math.min(delta, 0.05) * 4.5)
+    camera.position.add(movement)
+    const controls = controlsRef.current
+    if (controls?.target) {
+      controls.target.add(movement)
+      controls.update()
+    }
   })
   return null
 }
