@@ -307,7 +307,7 @@ export default function App() {
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
   const clipboardRef = useRef<Part[]|null>(null)
   const [collapsedFolders,setCollapsedFolders] = useState<string[]>([])
-  const draggedPartId = useRef<number | null>(null)
+  const draggedPartIds = useRef<number[]>([])
   const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
   const [projectName,setProjectName] = useState(() => readAutosave()?.projectName ?? 'Untitled project')
   const [photos,setPhotos] = useState<ReferencePhoto[]>(() => readAutosave()?.photos ?? [])
@@ -539,34 +539,35 @@ export default function App() {
     commit(parts.map(part => part.id === id ? { ...part, folder: folder || undefined } : part))
   }
   const reorderPart = (targetId: number, targetFolder?: string, insertAfter = false) => {
-    const sourceId = draggedPartId.current
-    draggedPartId.current = null
-    if (sourceId === null || sourceId === targetId) return
-    const source = parts.find(part => part.id === sourceId)
+    const sourceIds = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!sourceIds.length || sourceIds.includes(targetId)) return
+    const sources = parts.filter(part => sourceIds.includes(part.id))
     const target = parts.find(part => part.id === targetId)
-    if (!source || !target) return
-    const next = parts.filter(part => part.id !== sourceId)
+    if (!sources.length || !target) return
+    const next = parts.filter(part => !sourceIds.includes(part.id))
     const index = next.findIndex(part => part.id === targetId)
-    next.splice(index < 0 ? next.length : index + (insertAfter ? 1 : 0), 0, { ...source, folder: targetFolder === undefined ? target.folder : (targetFolder || undefined) })
+    const folder = targetFolder === undefined ? target.folder : (targetFolder || undefined)
+    next.splice(index < 0 ? next.length : index + (insertAfter ? 1 : 0), 0, ...sources.map(part => ({ ...part, folder })))
     commit(next)
-    setSelectedId(sourceId)
-    setSelectedIds(current=>current.includes(sourceId)?current:[sourceId])
+    setSelectedId(sources[0].id)
+    setSelectedIds(sources.map(part=>part.id))
   }
   const dropIntoFolder = (folder: string) => {
-    const id = draggedPartId.current
-    draggedPartId.current = null
-    if (id === null) return
-    moveToFolder(id, folder)
-    setSelectedId(id)
-    setSelectedIds(current=>current.includes(id)?current:[id])
+    const ids = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!ids.length) return
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder } : part))
+    setSelectedId(ids[0])
+    setSelectedIds(ids)
   }
   const dropToRoot = () => {
-    const id = draggedPartId.current
-    draggedPartId.current = null
-    if (id === null) return
-    moveToFolder(id, '')
-    setSelectedId(id)
-    setSelectedIds(current=>current.includes(id)?current:[id])
+    const ids = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!ids.length) return
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder: undefined } : part))
+    setSelectedId(ids[0])
+    setSelectedIds(ids)
   }
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -881,10 +882,10 @@ export default function App() {
               const collapsed = collapsedFolders.includes(folder)
               return <div className="object-folder" key={folder}>
                 <button className="object-folder-heading" onClick={() => setCollapsedFolders(current => collapsed ? current.filter(value => value !== folder) : [...current, folder])} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropIntoFolder(folder) }}><FolderOpen size={14}/><b>{folder}</b><span>{members.length}</span><span>{collapsed ? '▸' : '▾'}</span></button>
-                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartIds.current = selectedIds.includes(p.id) ? [...selectedIds] : [p.id]; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartIds.current = [] }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
               </div>
             })}
-            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartIds.current = selectedIds.includes(p.id) ? [...selectedIds] : [p.id]; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartIds.current = [] }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
             {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}
             {parts.length>0&&<div className="object-drop-root" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropToRoot() }}>Drop here to move out of a folder</div>}
           </div>
