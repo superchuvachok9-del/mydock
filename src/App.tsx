@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent, type MouseEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
 import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus, Send, Sparkles } from 'lucide-react'
@@ -337,7 +337,7 @@ export default function App() {
     setScreen('home')
   }
   const selected = parts.find(p => p.id===selectedId) ?? null
-  const selectFromList = (id: number, event: React.MouseEvent) => {
+  const selectFromList = (id: number, event: MouseEvent) => {
     const currentIndex = parts.findIndex(part => part.id === id)
     if (event.shiftKey && selectionAnchor.current !== null) {
       const anchorIndex = parts.findIndex(part => part.id === selectionAnchor.current)
