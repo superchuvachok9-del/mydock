@@ -224,6 +224,8 @@ export default function App() {
   const [sortOrder,setSortOrder] = useState<'recent'|'oldest'>('recent')
   const [parts,setParts] = useState<Part[]>(() => readAutosave()?.parts ?? initialParts)
   const [selectedId,setSelectedId] = useState<number|null>(() => readAutosave()?.selectedId ?? 5)
+  const [selectedIds,setSelectedIds] = useState<number[]>(() => { const id = readAutosave()?.selectedId ?? 5; return id === null ? [] : [id] })
+  const selectionAnchor = useRef<number | null>(null)
   const [unit,setUnit] = useState<Unit>('mm')
   const [mode,setMode] = useState<ToolMode>('select')
   const [transformSpace,setTransformSpace] = useState<'world'|'local'>('world')
@@ -335,6 +337,28 @@ export default function App() {
     setScreen('home')
   }
   const selected = parts.find(p => p.id===selectedId) ?? null
+  const selectFromList = (id: number, event: React.MouseEvent) => {
+    const currentIndex = parts.findIndex(part => part.id === id)
+    if (event.shiftKey && selectionAnchor.current !== null) {
+      const anchorIndex = parts.findIndex(part => part.id === selectionAnchor.current)
+      if (anchorIndex >= 0) {
+        const low = Math.min(anchorIndex, currentIndex), high = Math.max(anchorIndex, currentIndex)
+        const range = parts.slice(low, high + 1).map(part => part.id)
+        setSelectedIds(range)
+        setSelectedId(id)
+        return
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      setSelectedIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])
+      setSelectedId(id)
+      selectionAnchor.current = id
+      return
+    }
+    setSelectedIds([id])
+    setSelectedId(id)
+    selectionAnchor.current = id
+  }
   const factor = unit==='mm' ? 1 : 10
   const display = (v:number) => Number((v/factor).toFixed(1))
   const toMM = (v:number) => v*factor
@@ -759,7 +783,7 @@ export default function App() {
               const collapsed = collapsedFolders.includes(folder)
               return <div className="object-folder" key={folder}>
                 <button className="object-folder-heading" onClick={() => setCollapsedFolders(current => collapsed ? current.filter(value => value !== folder) : [...current, folder])} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropIntoFolder(folder) }}><FolderOpen size={14}/><b>{folder}</b><span>{members.length}</span><span>{collapsed ? '▸' : '▾'}</span></button>
-                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
               </div>
             })}
             {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
