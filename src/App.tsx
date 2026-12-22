@@ -92,8 +92,8 @@ function ImportedAsset({ part }: { part: Part }) {
   if (ext === 'stl') return <StlAsset url={part.modelUrl!} color={part.color} />
   return <GltfAsset url={part.modelUrl!} />
 }
-function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTransform, onStart, onEnd }: {
-  part: Part; selected: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: () => void
+function PartMesh({ part, selected, showControls = true, mode, snap, transformSpace, onSelect, onTransform, onStart, onEnd }: {
+  part: Part; selected: boolean; showControls?: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: (event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => void
   onTransform: (p: [number,number,number], r: [number,number,number], s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void
 }) {
@@ -102,11 +102,11 @@ function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTran
   const content = part.type === 'model'
     ? <Suspense fallback={<mesh><boxGeometry args={[0.7,0.7,0.7]} /><meshStandardMaterial color="#aab4c2" wireframe /></mesh>}><ImportedAsset part={part} /></Suspense>
     : <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={selected ? '#8bb8ff' : part.color} roughness={0.68} metalness={0.02} /></mesh>
-  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onPointerDown={e => { if (e.button === 0) { e.stopPropagation(); onSelect() } }} onClick={e => { e.stopPropagation(); onSelect() }}>
+  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onPointerDown={e => { if (e.button === 0) { e.stopPropagation(); onSelect(e) } }} onClick={e => { e.stopPropagation(); onSelect(e) }}>
     {content}
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
-  if (!selected || mode === 'select') return object
+  if (!selected || mode === 'select' || !showControls) return object
 
   // Keep the live Three.js transform out of React state while dragging.
   // Re-rendering on every pointer movement reapplies stale position/scale props
@@ -153,16 +153,88 @@ function RoomShell({ room }: { room: Room }) {
     <lineSegments position={[0,0.001,0]}><edgesGeometry args={[new THREE.BoxGeometry(w,0.002,d)]} /><lineBasicMaterial color="#b9c5d0" /></lineSegments>
   </group>
 }
-function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, onTransform, onStart, onEnd, controlsRef }: {
-  parts: Part[]; selectedId: number | null; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room; onSelect: (id: number|null) => void
+function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace, onTransform, onStart, onEnd }: {
+  parts: Part[]; selectedIds: number[]; mode: ToolMode; snap: number; transformSpace: 'world'|'local'
+  onTransform: (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => void
+  onStart: () => void; onEnd: () => void
+}) {
+  const groupRef = useRef<THREE.Group>(null!)
+  const startGroupMatrix = useRef(new THREE.Matrix4())
+  const startObjects = useRef<{ id: number; matrix: THREE.Matrix4 }[]>([])
+  const selectedParts = parts.filter(part => selectedIds.includes(part.id))
+  useEffect(() => {
+    const group = groupRef.current
+    if (!group || !selectedParts.length) return
+    group.position.set(
+      selectedParts.reduce((sum, part) => sum + mm(part.position[0]), 0) / selectedParts.length,
+      selectedParts.reduce((sum, part) => sum + mm(part.position[1]), 0) / selectedParts.length,
+      selectedParts.reduce((sum, part) => sum + mm(part.position[2]), 0) / selectedParts.length
+    )
+    group.rotation.set(0, 0, 0)
+    group.scale.set(1, 1, 1)
+    group.updateMatrixWorld(true)
+  }, [selectedIds.join(','), parts])
+  if (selectedParts.length < 2 || mode === 'select') return null
+  const begin = () => {
+    const group = groupRef.current
+    if (!group) return
+    group.updateMatrixWorld(true)
+    startGroupMatrix.current.copy(group.matrixWorld)
+    startObjects.current = selectedParts.map(part => {
+      const position = new THREE.Vector3(...part.position.map(mm) as [number,number,number])
+      const rotation = new THREE.Euler(...part.rotation)
+      const quaternion = new THREE.Quaternion().setFromEuler(rotation)
+      const scale = new THREE.Vector3(...part.size.map(mm) as [number,number,number])
+      return { id: part.id, matrix: new THREE.Matrix4().compose(position, quaternion, scale) }
+    })
+    onStart()
+  }
+  const finish = () => {
+    const group = groupRef.current
+    if (!group) return
+    group.updateMatrixWorld(true)
+    const delta = group.matrixWorld.clone().multiply(startGroupMatrix.current.clone().invert())
+    const updates = startObjects.current.map(item => {
+      const transformed = delta.clone().multiply(item.matrix)
+      const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3()
+      transformed.decompose(position, quaternion, scale)
+      const euler = new THREE.Euler().setFromQuaternion(quaternion)
+      return {
+        id: item.id,
+        position: [position.x * 1000, position.y * 1000, position.z * 1000] as [number,number,number],
+        rotation: [euler.x, euler.y, euler.z] as [number,number,number],
+        size: [Math.abs(scale.x) * 1000, Math.abs(scale.y) * 1000, Math.abs(scale.z) * 1000] as [number,number,number]
+      }
+    })
+    onTransform(updates)
+    startObjects.current = []
+    onEnd()
+  }
+  return <><group ref={groupRef} /><TransformControls
+    object={groupRef}
+    mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'}
+    translationSnap={snap ? mm(snap) : undefined}
+    rotationSnap={Math.PI / 36}
+    scaleSnap={0.01}
+    space={transformSpace}
+    size={1.15}
+    onMouseDown={begin}
+    onMouseUp={finish}
+  /></>
+}
+function Scene({ parts, selectedId, selectedIds, mode, snap, transformSpace, room, onSelect, onTransform, onTransformMany, onStart, onEnd, controlsRef }: {
+  parts: Part[]; selectedId: number | null; selectedIds: number[]; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room
+  onSelect: (id: number|null, modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => void
   onTransform: (id: number,p: [number,number,number],r: [number,number,number],s: [number,number,number]) => void
+  onTransformMany: (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => void
   onStart: () => void; onEnd: () => void; controlsRef: RefObject<any>
 }) {
   return <Canvas shadows camera={{ position: [3.3,2.5,4.1], fov: 42 }} onPointerMissed={() => onSelect(null)}>
     <color attach="background" args={['#f3f5f7']} /><ambientLight intensity={0.78} />
     <directionalLight position={[4,7,5]} intensity={2.1} castShadow shadow-mapSize={[1024,1024]} />
     <RoomShell room={room} />
-    {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
+    {parts.map(p => <PartMesh key={p.id} part={p} selected={selectedIds.includes(p.id)} showControls={selectedIds.length === 1 && p.id === selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={modifiers => onSelect(p.id, modifiers)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
+    <MultiTransformControls parts={parts} selectedIds={selectedIds} mode={mode} snap={snap} transformSpace={transformSpace} onTransform={onTransformMany} onStart={onStart} onEnd={onEnd} />
     <Grid position={[0,-0.006,0]} args={[20,20]} cellSize={0.1} cellThickness={0.45} cellColor="#d7dfe6" sectionSize={1} sectionThickness={0.8} sectionColor="#bdc9d5" fadeDistance={14} infiniteGrid />
     <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.08} maxDistance={80} enableDamping dampingFactor={0.08} rotateSpeed={0.8} panSpeed={0.9} zoomSpeed={0.9} mouseButtons={{ LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />
   </Canvas>
@@ -233,7 +305,7 @@ export default function App() {
   const [snap,setSnap] = useState(10)
   const [nextId,setNextId] = useState(() => Math.max(6, ...((readAutosave()?.parts ?? initialParts).map(p => p.id + 1))))
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
-  const clipboardRef = useRef<Part|null>(null)
+  const clipboardRef = useRef<Part[]|Part|null>(null)
   const [collapsedFolders,setCollapsedFolders] = useState<string[]>([])
   const draggedPartId = useRef<number | null>(null)
   const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
@@ -295,6 +367,8 @@ export default function App() {
     setRoom({ shape: 'rectangle', width: 4000, depth: 3500, height: 2700 })
     setPhotos([])
     setSelectedId(null)
+    setSelectedIds([])
+    selectionAnchor.current = null
     setNextId(1)
     setHistory({ past: [], future: [] })
     setLeftTab('objects')
@@ -312,6 +386,8 @@ export default function App() {
       setRoom(data.room)
       setPhotos(data.photos ?? [])
       setSelectedId(data.selectedId ?? data.parts[0]?.id ?? null)
+      setSelectedIds(data.selectedId == null && !data.parts[0] ? [] : [data.selectedId ?? data.parts[0].id])
+      selectionAnchor.current = data.selectedId ?? data.parts[0]?.id ?? null
       setNextId(Math.max(1, ...((data.parts ?? []).map(part => part.id + 1))))
       setHistory({ past: [], future: [] })
       setLeftTab('objects')
@@ -337,6 +413,11 @@ export default function App() {
     setScreen('home')
   }
   const selected = parts.find(p => p.id===selectedId) ?? null
+  const selectFromScene = (id: number | null, modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
+    if (id === null) { setSelectedId(null); setSelectedIds([]); selectionAnchor.current = null; return }
+    const eventLike = { shiftKey: Boolean(modifiers?.shiftKey), ctrlKey: Boolean(modifiers?.ctrlKey), metaKey: Boolean(modifiers?.metaKey) } as MouseEvent
+    selectFromList(id, eventLike)
+  }
   const selectFromList = (id: number, event: MouseEvent) => {
     const currentIndex = parts.findIndex(part => part.id === id)
     if (event.shiftKey && selectionAnchor.current !== null) {
@@ -443,13 +524,14 @@ export default function App() {
   const updateDimension = (axis:number,value:number) => { if (!selected || !Number.isFinite(value) || value<=0) return; commit(parts.map(p=>p.id===selected.id?{...p,size:p.size.map((v,i)=>i===axis?toMM(value):v) as Part['size']}:p)) }
   const updatePosition = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,position:p.position.map((v,i)=>i===axis?toMM(value):v) as Part['position']}:p)) }
   const updateRotation = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,rotation:p.rotation.map((v,i)=>i===axis?value*Math.PI/180:v) as Part['rotation']}:p)) }
-  const removeSelected = () => { if (!selected) return; commit(parts.filter(p=>p.id!==selected.id)); setSelectedId(null) }
-  const duplicateSelected = () => { if (!selected) return; const copy:Part={...selected,id:nextId,name:selected.name+' copy',position:[selected.position[0]+100,selected.position[1],selected.position[2]],rotation:[...selected.rotation]}; commit([...parts,copy]); setSelectedId(nextId); setNextId(v=>v+1) }
+  const removeSelected = () => { const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []; if (!ids.length) return; commit(parts.filter(p=>!ids.includes(p.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current = null }
+  const duplicateSelected = () => { const source = parts.filter(part => selectedIds.includes(part.id)); if (!source.length && selected) source.push(selected); if (!source.length) return; const copies = source.map((part,index): Part => ({ ...part, id: nextId + index, name: part.name + ' copy', position: [part.position[0] + 100, part.position[1], part.position[2] + 100], rotation: [...part.rotation], size: [...part.size] })); commit([...parts,...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value=>value+copies.length) }
   const createFolder = () => {
-    if (!selected) { window.alert('Select an object first.'); return }
-    const name = window.prompt('Folder name', selected.folder || 'New folder')?.trim()
+    const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
+    if (!ids.length) { window.alert('Select one or more objects first.'); return }
+    const name = window.prompt('Folder name', selected?.folder || 'New folder')?.trim()
     if (!name) return
-    commit(parts.map(part => part.id === selected.id ? { ...part, folder: name } : part))
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder: name } : part))
     setCollapsedFolders(current => current.filter(folder => folder !== name))
   }
   const moveToFolder = (id: number, folder: string) => {
@@ -487,20 +569,27 @@ export default function App() {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       const target = event.target
       if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target.tagName))) return
-      if (event.key.toLowerCase() === 'c' && selected) {
-        clipboardRef.current = { ...selected, position: [...selected.position], rotation: [...selected.rotation], size: [...selected.size] }
+      if (event.key.toLowerCase() === 'c' && (selectedIds.length || selected)) {
+        const sources = parts.filter(part => selectedIds.includes(part.id))
+        const copySources = sources.length ? sources : selected ? [selected] : []
+        clipboardRef.current = copySources.map(part => ({ ...part, position: [...part.position], rotation: [...part.rotation], size: [...part.size] })) as unknown as Part
         event.preventDefault()
       } else if (event.key.toLowerCase() === 'v' && clipboardRef.current) {
-        const source = clipboardRef.current
-        const copy: Part = { ...source, id: nextId, name: source.name + ' copy', position: [source.position[0] + 150, source.position[1], source.position[2] + 150], rotation: [...source.rotation], size: [...source.size] }
-        commit([...parts, copy]); setSelectedId(nextId); setNextId(value => value + 1)
+        const clipboard = clipboardRef.current as unknown as Part[]
+        const sources = Array.isArray(clipboard) ? clipboard : [clipboard]
+        const copies = sources.map((source,index): Part => ({ ...source, id: nextId + index, name: source.name + ' copy', position: [source.position[0] + 150, source.position[1], source.position[2] + 150], rotation: [...source.rotation], size: [...source.size] }))
+        commit([...parts, ...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value => value + copies.length)
         event.preventDefault()
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
+        if (ids.length) { commit(parts.filter(part=>!ids.includes(part.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current=null; event.preventDefault() }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selected, parts, nextId])
   const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => { setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v)); setMessage('Unsaved changes') }
+  const transformMany = (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => { const byId = new Map(updates.map(update=>[update.id,update])); setParts(current=>current.map(part=>{const update=byId.get(part.id);return update?{...part,position:update.position,rotation:update.rotation,size:update.size}:part})); setMessage('Unsaved changes') }
   const startTransform = () => { dragStart.current=parts }
   const endTransform = () => { if (dragStart.current) setHistory(h=>({past:[...h.past.slice(-60),dragStart.current!],future:[]})); dragStart.current=null }
   const focusSelected = () => {
@@ -786,7 +875,7 @@ export default function App() {
                 {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
               </div>
             })}
-            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartId.current = p.id; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartId.current = null }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
             {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}
             {parts.length>0&&<div className="object-drop-root" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropToRoot() }}>Drop here to move out of a folder</div>}
           </div>
@@ -831,9 +920,9 @@ export default function App() {
             <button className="icon-button" title="Focus selected" onClick={focusSelected}><Eye size={16}/></button><button className="icon-button" title="Delete selected" onClick={removeSelected} disabled={!selected}><Trash2 size={15}/></button>
           </div>
         </div>
-        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
+        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} selectedIds={selectedIds} onSelect={selectFromScene} onTransform={transformPart} onTransformMany={transformMany} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
-        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> WASD: move <span>·</span> Space/Shift: up/down <span>·</span> Ctrl+C/V: copy/paste</div>
+        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> Ctrl/Shift+click: multi-select <span>·</span> Ctrl+C/V: copy/paste <span>·</span> Delete: remove</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
