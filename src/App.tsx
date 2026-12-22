@@ -535,9 +535,6 @@ export default function App() {
     commit(parts.map(part => ids.includes(part.id) ? { ...part, folder: name } : part))
     setCollapsedFolders(current => current.filter(folder => folder !== name))
   }
-  const moveToFolder = (id: number, folder: string) => {
-    commit(parts.map(part => part.id === id ? { ...part, folder: folder || undefined } : part))
-  }
   const reorderPart = (targetId: number, targetFolder?: string, insertAfter = false) => {
     const sourceIds = draggedPartIds.current
     draggedPartIds.current = []
