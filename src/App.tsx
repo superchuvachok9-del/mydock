@@ -305,7 +305,7 @@ export default function App() {
   const [snap,setSnap] = useState(10)
   const [nextId,setNextId] = useState(() => Math.max(6, ...((readAutosave()?.parts ?? initialParts).map(p => p.id + 1))))
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
-  const clipboardRef = useRef<Part[]|Part|null>(null)
+  const clipboardRef = useRef<Part[]|null>(null)
   const [collapsedFolders,setCollapsedFolders] = useState<string[]>([])
   const draggedPartId = useRef<number | null>(null)
   const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
@@ -415,10 +415,9 @@ export default function App() {
   const selected = parts.find(p => p.id===selectedId) ?? null
   const selectFromScene = (id: number | null, modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
     if (id === null) { setSelectedId(null); setSelectedIds([]); selectionAnchor.current = null; return }
-    const eventLike = { shiftKey: Boolean(modifiers?.shiftKey), ctrlKey: Boolean(modifiers?.ctrlKey), metaKey: Boolean(modifiers?.metaKey) } as MouseEvent
-    selectFromList(id, eventLike)
+    selectFromList(id, modifiers ?? { shiftKey: false, ctrlKey: false, metaKey: false })
   }
-  const selectFromList = (id: number, event: MouseEvent) => {
+  const selectFromList = (id: number, event: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
     const currentIndex = parts.findIndex(part => part.id === id)
     if (event.shiftKey && selectionAnchor.current !== null) {
       const anchorIndex = parts.findIndex(part => part.id === selectionAnchor.current)
@@ -431,11 +430,9 @@ export default function App() {
       }
     }
     if (event.ctrlKey || event.metaKey) {
-      setSelectedIds(current => {
-        const next = current.includes(id) ? current.filter(value => value !== id) : [...current, id]
-        setSelectedId(next.includes(id) ? id : (next[next.length - 1] ?? null))
-        return next
-      })
+      const next = selectedIds.includes(id) ? selectedIds.filter(value => value !== id) : [...selectedIds, id]
+      setSelectedIds(next)
+      setSelectedId(next.includes(id) ? id : (next[next.length - 1] ?? null))
       selectionAnchor.current = id
       return
     }
@@ -584,11 +581,10 @@ export default function App() {
       if (event.key.toLowerCase() === 'c' && (selectedIds.length || selected)) {
         const sources = parts.filter(part => selectedIds.includes(part.id))
         const copySources = sources.length ? sources : selected ? [selected] : []
-        clipboardRef.current = copySources.map(part => ({ ...part, position: [...part.position], rotation: [...part.rotation], size: [...part.size] })) as unknown as Part
+        clipboardRef.current = copySources.map(part => ({ ...part, position: [...part.position], rotation: [...part.rotation], size: [...part.size] }))
         event.preventDefault()
-      } else if (event.key.toLowerCase() === 'v' && clipboardRef.current) {
-        const clipboard = clipboardRef.current as unknown as Part[]
-        const sources = Array.isArray(clipboard) ? clipboard : [clipboard]
+      } else if (event.key.toLowerCase() === 'v' && clipboardRef.current?.length) {
+        const sources = clipboardRef.current
         const copies = sources.map((source,index): Part => ({ ...source, id: nextId + index, name: source.name + ' copy', position: [source.position[0] + 150, source.position[1], source.position[2] + 150], rotation: [...source.rotation], size: [...source.size] }))
         commit([...parts, ...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value => value + copies.length)
         event.preventDefault()
