@@ -102,7 +102,7 @@ function PartMesh({ part, selected, showControls = true, mode, snap, transformSp
   const content = part.type === 'model'
     ? <Suspense fallback={<mesh><boxGeometry args={[0.7,0.7,0.7]} /><meshStandardMaterial color="#aab4c2" wireframe /></mesh>}><ImportedAsset part={part} /></Suspense>
     : <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={selected ? '#8bb8ff' : part.color} roughness={0.68} metalness={0.02} /></mesh>
-  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onPointerDown={e => { if (e.button === 0) { e.stopPropagation(); onSelect(e) } }} onClick={e => { e.stopPropagation(); onSelect(e) }}>
+  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onClick={e => { e.stopPropagation(); onSelect(e) }}>
     {content}
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
@@ -431,8 +431,11 @@ export default function App() {
       }
     }
     if (event.ctrlKey || event.metaKey) {
-      setSelectedIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])
-      setSelectedId(id)
+      setSelectedIds(current => {
+        const next = current.includes(id) ? current.filter(value => value !== id) : [...current, id]
+        setSelectedId(next.includes(id) ? id : (next[next.length - 1] ?? null))
+        return next
+      })
       selectionAnchor.current = id
       return
     }
@@ -478,8 +481,9 @@ export default function App() {
       if (operations.length) {
         commit(next)
         setNextId(nextIdValue)
-        if (createdFirst!==null) setSelectedId(createdFirst)
-        else if (selectedId!==null && !next.some(part=>part.id===selectedId)) setSelectedId(null)
+        if (createdFirst!==null) { setSelectedId(createdFirst); setSelectedIds([createdFirst]) }
+        else if (selectedId!==null && !next.some(part=>part.id===selectedId)) { setSelectedId(null); setSelectedIds([]) }
+        else setSelectedIds(current=>current.filter(id=>next.some(part=>part.id===id)))
         setMessage('AI changes applied')
       }
       setAiMessages(current=>[...current,{role:'assistant',content:String(payload.reply|| (operations.length?'Done. Changes applied to the scene.':'I could not make that change.'))}])
@@ -492,7 +496,7 @@ export default function App() {
     const names = {box:'Block',sphere:'Sphere',cylinder:'Cylinder'}
     const size: [number,number,number] = type==='cylinder' ? [120,300,120] : [300,300,300]
     const part:Part = {id:nextId,name:names[type],type,size,position:[0,size[1]/2,0],rotation:[0,0,0],color:'#bd9568'}
-    commit([...parts,part]); setSelectedId(nextId); setNextId(v=>v+1)
+    commit([...parts,part]); setSelectedId(nextId); setSelectedIds([nextId]); selectionAnchor.current=nextId; setNextId(v=>v+1)
   }
   const addFurniturePreset = (kind: 'table'|'desk'|'bed') => {
     const base = nextId
@@ -519,7 +523,7 @@ export default function App() {
       make(1,'Mattress',[1400,180,2000],[0,290,0],'#e1ded7'),
       make(2,'Headboard',[1500,900,60],[0,540,-1020],'#a98c70'),
     ]
-    commit([...parts,...preset]); setSelectedId(base); setNextId(base+preset.length)
+    commit([...parts,...preset]); setSelectedId(base); setSelectedIds(preset.map(part=>part.id)); selectionAnchor.current=base; setNextId(base+preset.length)
   }
   const updateDimension = (axis:number,value:number) => { if (!selected || !Number.isFinite(value) || value<=0) return; commit(parts.map(p=>p.id===selected.id?{...p,size:p.size.map((v,i)=>i===axis?toMM(value):v) as Part['size']}:p)) }
   const updatePosition = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,position:p.position.map((v,i)=>i===axis?toMM(value):v) as Part['position']}:p)) }
@@ -549,6 +553,7 @@ export default function App() {
     next.splice(index < 0 ? next.length : index + (insertAfter ? 1 : 0), 0, { ...source, folder: targetFolder === undefined ? target.folder : (targetFolder || undefined) })
     commit(next)
     setSelectedId(sourceId)
+    setSelectedIds(current=>current.includes(sourceId)?current:[sourceId])
   }
   const dropIntoFolder = (folder: string) => {
     const id = draggedPartId.current
@@ -556,6 +561,7 @@ export default function App() {
     if (id === null) return
     moveToFolder(id, folder)
     setSelectedId(id)
+    setSelectedIds(current=>current.includes(id)?current:[id])
   }
   const dropToRoot = () => {
     const id = draggedPartId.current
@@ -563,12 +569,18 @@ export default function App() {
     if (id === null) return
     moveToFolder(id, '')
     setSelectedId(id)
+    setSelectedIds(current=>current.includes(id)?current:[id])
   }
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       const target = event.target
       if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target.tagName))) return
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
+        if (ids.length) { commit(parts.filter(part=>!ids.includes(part.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current=null; event.preventDefault() }
+        return
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       if (event.key.toLowerCase() === 'c' && (selectedIds.length || selected)) {
         const sources = parts.filter(part => selectedIds.includes(part.id))
         const copySources = sources.length ? sources : selected ? [selected] : []
@@ -580,14 +592,11 @@ export default function App() {
         const copies = sources.map((source,index): Part => ({ ...source, id: nextId + index, name: source.name + ' copy', position: [source.position[0] + 150, source.position[1], source.position[2] + 150], rotation: [...source.rotation], size: [...source.size] }))
         commit([...parts, ...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value => value + copies.length)
         event.preventDefault()
-      } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
-        if (ids.length) { commit(parts.filter(part=>!ids.includes(part.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current=null; event.preventDefault() }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected, parts, nextId])
+  }, [selected, selectedIds, parts, nextId])
   const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => { setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v)); setMessage('Unsaved changes') }
   const transformMany = (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => { const byId = new Map(updates.map(update=>[update.id,update])); setParts(current=>current.map(part=>{const update=byId.get(part.id);return update?{...part,position:update.position,rotation:update.rotation,size:update.size}:part})); setMessage('Unsaved changes') }
   const startTransform = () => { dragStart.current=parts }
@@ -620,7 +629,7 @@ export default function App() {
     try {
       const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(new Error('Read failed'));reader.onerror=()=>reject(new Error('Read failed'));reader.readAsDataURL(file)})
       const part:Part={id:nextId,name:file.name.replace(/\.[^.]+$/,''),type:'model',size:[1000,1000,1000],position:[0,500,0],rotation:[0,0,0],color:'#b8a184',modelUrl:dataUrl,fileName:file.name}
-      commit([...parts,part]);setSelectedId(nextId);setNextId(v=>v+1)
+      commit([...parts,part]);setSelectedId(nextId);setSelectedIds([nextId]);selectionAnchor.current=nextId;setNextId(v=>v+1)
     } catch { window.alert('The selected model could not be read.') }
     e.target.value=''
   }
@@ -678,6 +687,8 @@ export default function App() {
     setRoom(result.room)
     setPhotos(current => [...current, ...result.photos].slice(0, 10))
     setSelectedId(nextParts[0]?.id ?? null)
+    setSelectedIds(nextParts[0] ? [nextParts[0].id] : [])
+    selectionAnchor.current = nextParts[0]?.id ?? null
     setNextId(Math.max(1, ...nextParts.map(part => part.id + 1)))
     setLeftTab('objects')
     setMode('select')
@@ -711,6 +722,8 @@ export default function App() {
       setPhotos(imported.photos ?? [])
       setProjectName(imported.projectName)
       setSelectedId(imported.parts[0]?.id ?? null)
+    setSelectedIds(imported.parts[0] ? [imported.parts[0].id] : [])
+    selectionAnchor.current = imported.parts[0]?.id ?? null
       setNextId(Math.max(0, ...imported.parts.map(p => p.id)) + 1)
       setHistory({ past: [], future: [] })
       setActiveProjectId('project-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36)))
