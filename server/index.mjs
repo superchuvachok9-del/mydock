@@ -170,7 +170,7 @@ app.post('/api/reconstruct', async (req, res) => {
     if (providerError) throw new Error('OpenRouter: ' + String(providerError.message || 'Provider error').slice(0, 350))
     const content = choice?.message?.content
     const textContent = Array.isArray(content)
-      ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\\n')
+      ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
       : content
     if (typeof textContent !== 'string' || !textContent.trim()) {
       throw new Error('Empty AI response (finish_reason: ' + (choice?.finish_reason || 'unknown') + ', model: ' + (payload?.model || model) + ').')
@@ -194,7 +194,7 @@ app.post('/api/reconstruct', async (req, res) => {
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: 'Repair the syntax of the supplied JSON. Preserve every value and the exact meaning. Do not add, remove, or infer data. Return only valid JSON.' },
-            { role: 'user', content: 'Fix this malformed JSON. Return a valid JSON object only.\\n\\n' + content },
+            { role: 'user', content: 'Fix this malformed JSON. Return a valid JSON object only.\n\n' + textContent },
           ],
         }),
         signal: AbortSignal.timeout(60000),
