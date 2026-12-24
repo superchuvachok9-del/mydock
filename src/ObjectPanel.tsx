@@ -98,8 +98,8 @@ export default function ObjectPanel({onClose,onAdd}:Props){
     setError('');setBusy(true)
     try{
       const manual=overrides()
-      const key=JSON.stringify([prompt.trim(),image])
-      let raw=force?undefined:cache.get(key)
+      const key=JSON.stringify([prompt.trim(),image,model])
+      let raw=force||model!=='auto'?undefined:cache.get(key)
       if(!raw){
         const controller=new AbortController();abort.current=controller
         const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined,model:model==='auto'?undefined:model}),signal:controller.signal})
