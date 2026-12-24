@@ -73,15 +73,30 @@ export default function ObjectPanel({onClose,onAdd}:Props){
   const [activeTab,setActiveTab]=useState<'generate'|'api'>('generate')
   const [apiKey,setApiKey]=useState(()=>{try{return localStorage.getItem('roomcraft.openrouter.apiKey')||''}catch{return ''}})
   const [apiKeySaved,setApiKeySaved]=useState(false)
+  const [apiCheck,setApiCheck]=useState('')
   const refreshModels=async(keyOverride?:string)=>{
     const activeKey=(keyOverride===undefined?apiKey:keyOverride).trim()
     setModelsError('');setModelsLoading(true)
     try{
       const response=await fetch('/api/models',{headers:activeKey?{'x-openrouter-key':activeKey}:undefined})
-      const data=await response.json()
-      if(!response.ok)throw new Error(data.error||'Could not load models.')
-      setModels(Array.isArray(data.models)?data.models:[])
+      const data=await response.json().catch(()=>({}))
+      if(!response.ok)throw new Error(data.error||'Could not load models (HTTP '+response.status+').')
+      if(!Array.isArray(data.models))throw new Error('OpenRouter returned an invalid model list.')
+      setModels(data.models)
+      if(data.models.length===0)setModelsError('The key works, but OpenRouter returned no free models for this account.')
     }catch(error){setModelsError(error instanceof Error?error.message:'Could not load models.')}
+    finally{setModelsLoading(false)}
+  }
+  const checkApiKey=async(keyOverride?:string)=>{
+    const activeKey=(keyOverride===undefined?apiKey:keyOverride).trim()
+    setApiCheck('');setModelsError('');setModelsLoading(true)
+    try{
+      const response=await fetch('/api/key-check',{headers:activeKey?{'x-openrouter-key':activeKey}:undefined})
+      const data=await response.json().catch(()=>({}))
+      if(!response.ok||data.ok!==true)throw new Error(data.error||'API key check failed (HTTP '+response.status+').')
+      setApiCheck('Connection successful'+(data.label?' · '+data.label:'')+'. Loading free models…')
+      await refreshModels(keyOverride===undefined?activeKey:keyOverride)
+    }catch(error){setModelsError(error instanceof Error?error.message:'API key check failed.')}
     finally{setModelsLoading(false)}
   }
   useEffect(()=>{void refreshModels()},[])
@@ -105,13 +120,13 @@ export default function ObjectPanel({onClose,onAdd}:Props){
     setError('');setBusy(true)
     try{
       const manual=overrides()
-      const key=JSON.stringify([prompt.trim(),image,model])
+      const key=JSON.stringify([prompt.trim(),image,model,apiKey.trim()])
       let raw=force||model!=='auto'?undefined:cache.get(key)
       if(!raw){
         const controller=new AbortController();abort.current=controller
         const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json',...(apiKey.trim()?{'x-openrouter-key':apiKey.trim()}:{})},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined,model:model==='auto'?undefined:model}),signal:controller.signal})
-        const data=await response.json()
-        if(!response.ok)throw new Error(data.error||'Generation failed.')
+        const data=await response.json().catch(()=>({}))
+        if(!response.ok)throw new Error(data.error||'Generation failed (HTTP '+response.status+').')
         raw=data.spec
         if(!raw||typeof raw!=='object')throw new Error('Invalid response.')
         const next=normalize(raw,manual)
@@ -133,13 +148,13 @@ export default function ObjectPanel({onClose,onAdd}:Props){
         <strong>OpenRouter API key</strong>
         <p>Paste your own OpenRouter key. It will be used to load the model list and generate objects instead of the server key.</p>
         <label>API key
-          <input type="password" autoComplete="off" spellCheck={false} value={apiKey} placeholder="sk-or-v1-…" onChange={e=>{setApiKey(e.target.value);setApiKeySaved(false)}}/>
+          <input type="password" autoComplete="off" spellCheck={false} value={apiKey} placeholder="sk-or-v1-…" onChange={e=>{setApiKey(e.target.value);setApiKeySaved(false);setApiCheck('');setSpec(null);setUsage('')}}/>
         </label>
         <div className="op-row">
-          <button type="button" disabled={!apiKey.trim()} onClick={()=>{try{localStorage.setItem('roomcraft.openrouter.apiKey',apiKey.trim());setApiKeySaved(true);void refreshModels()}catch{setModelsError('Could not save key in this browser.')}}}>Save key and check</button>
-          <button type="button" onClick={()=>{setApiKey('');try{localStorage.removeItem('roomcraft.openrouter.apiKey')}catch{}setApiKeySaved(false);void refreshModels('')}}>Use server key</button>
+          <button type="button" disabled={!apiKey.trim()||modelsLoading} onClick={()=>{try{localStorage.setItem('roomcraft.openrouter.apiKey',apiKey.trim());setApiKeySaved(true);void checkApiKey(apiKey.trim())}catch{setModelsError('Could not save key in this browser.')}}}>Save key and check</button>
+          <button type="button" disabled={modelsLoading} onClick={()=>{setApiKey('');try{localStorage.removeItem('roomcraft.openrouter.apiKey')}catch{}setApiKeySaved(false);void checkApiKey('')}}>Use server key</button>
         </div>
-        {apiKeySaved&&<small className="op-success">Key saved in this browser. Checking connection and loading models…</small>}
+        {apiKeySaved&&<small className="op-success">Key saved in this browser.</small>}{apiCheck&&<small className="op-success">{apiCheck}</small>}
         {modelsError&&<p role="alert" className="op-error">{modelsError}</p>}
         <small>The key is saved only in this browser's local storage and sent to your ROOMCRAFT server when you request models or generation. Do not use a shared/public computer.</small>
       </section>:<>
@@ -150,7 +165,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
           {models.filter(item=>!image||item.modalities.includes('image')).map(item=><option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
         </select>
       </label>
-      <small>{modelsLoading?'Loading free models from OpenRouter…':modelsError?'Could not load model list: '+modelsError:models.length+' free models available from your API key. '+(image?'Only models supporting images are shown.':'')}</small>
+      <small>{modelsLoading?'Checking OpenRouter and loading free models…':modelsError?'Could not load model list: '+modelsError:models.length+' free models available from your API key. '+(image?'Only models supporting images are shown.':'')}</small>
       <div className="op-row"><button type="button" disabled={modelsLoading||busy} onClick={()=>void refreshModels()}>Refresh model list</button></div>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={async e=>{
         const file=e.target.files?.[0];if(!file)return
