@@ -73,10 +73,11 @@ export default function ObjectPanel({onClose,onAdd}:Props){
   const [activeTab,setActiveTab]=useState<'generate'|'api'>('generate')
   const [apiKey,setApiKey]=useState(()=>{try{return localStorage.getItem('roomcraft.openrouter.apiKey')||''}catch{return ''}})
   const [apiKeySaved,setApiKeySaved]=useState(false)
-  const refreshModels=async()=>{
+  const refreshModels=async(keyOverride?:string)=>{
+    const activeKey=(keyOverride===undefined?apiKey:keyOverride).trim()
     setModelsError('');setModelsLoading(true)
     try{
-      const response=await fetch('/api/models',{headers:apiKey.trim()?{'x-openrouter-key':apiKey.trim()}:undefined})
+      const response=await fetch('/api/models',{headers:activeKey?{'x-openrouter-key':activeKey}:undefined})
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||'Could not load models.')
       setModels(Array.isArray(data.models)?data.models:[])
@@ -136,7 +137,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
         </label>
         <div className="op-row">
           <button type="button" disabled={!apiKey.trim()} onClick={()=>{try{localStorage.setItem('roomcraft.openrouter.apiKey',apiKey.trim());setApiKeySaved(true);void refreshModels()}catch{setModelsError('Could not save key in this browser.')}}}>Save key and check</button>
-          <button type="button" onClick={()=>{setApiKey('');try{localStorage.removeItem('roomcraft.openrouter.apiKey')}catch{}setApiKeySaved(false);void refreshModels()}}>Use server key</button>
+          <button type="button" onClick={()=>{setApiKey('');try{localStorage.removeItem('roomcraft.openrouter.apiKey')}catch{}setApiKeySaved(false);void refreshModels('')}}>Use server key</button>
         </div>
         {apiKeySaved&&<small className="op-success">Key saved in this browser. Checking connection and loading models…</small>}
         {modelsError&&<p role="alert" className="op-error">{modelsError}</p>}
