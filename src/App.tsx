@@ -294,7 +294,7 @@ export default function App() {
     setHistory({ past: [], future: [] })
     setLeftTab('objects')
     setMessage('New project')
-    setScreen('editor')
+    setSelectedGroup(null); setScreen('editor')
   }
   const openRecentProject = async (id: string) => {
     try {
@@ -336,8 +336,8 @@ export default function App() {
   const display = (v:number) => Number((v/factor).toFixed(1))
   const toMM = (v:number) => v*factor
   const commit = (next:Part[]) => { setHistory(h => ({past:[...h.past.slice(-60),parts],future:[]})); setParts(next); setMessage('Unsaved changes') }
-  const undo = () => { if (!history.past.length) return; setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
-  const redo = () => { if (!history.future.length) return; setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
+  const undo = () => { if (!history.past.length) return; setSelectedGroup(null); setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
+  const redo = () => { if (!history.future.length) return; setSelectedGroup(null); setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
   const addGenerated = (spec:Spec) => {
     const groupId=crypto.randomUUID()
     const x=parts.length ? Math.max(...parts.map(p=>p.position[0]+p.size[0]/2))+spec.width/2+150 : 0
@@ -409,7 +409,7 @@ export default function App() {
         const pos=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3()
         m.decompose(pos,q,scale)
         const e=new THREE.Euler().setFromQuaternion(q)
-        return {...v,position:[pos.x,pos.y,pos.z],rotation:[e.x,e.y,e.z],size:[Math.max(1,scale.x),Math.max(1,scale.y),Math.max(1,scale.z)]}
+        return {...v,position:[pos.x,pos.y,pos.z] as Part['position'],rotation:[e.x,e.y,e.z] as Part['rotation'],size:[Math.max(1,scale.x),Math.max(1,scale.y),Math.max(1,scale.z)] as Part['size']}
       }))
     } else setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v))
     setMessage('Unsaved changes')
