@@ -5,6 +5,8 @@ import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, Fold
 import * as THREE from 'three'
 import { deleteLibraryProject, listLibraryProjects, loadLibraryProject, saveLibraryProject, type LibraryProject } from './projectLibrary'
 import { createProjectFile, parseProjectFile } from './projectFormat'
+import ObjectPanel from './ObjectPanel'
+import { buildObject, type Spec } from './objectGenerator'
 import ReconstructionPanel, { type ReconstructionMode } from './ReconstructionPanel'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -14,7 +16,7 @@ type ShapeType = 'box' | 'sphere' | 'cylinder' | 'model'
 type Unit = 'mm' | 'cm'
 type ToolMode = 'select' | 'translate' | 'rotate' | 'scale'
 type RoomShape = 'rectangle' | 'square' | 'narrow' | 'l-shape'
-type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; modelUrl?: string; fileName?: string }
+type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; modelUrl?: string; fileName?: string; groupId?: string; groupName?: string }
 type Room = { shape: RoomShape; width: number; depth: number; height: number }
 type ReferencePhoto = { id: string; name: string; dataUrl: string; addedAt: string }
 type ProjectSnapshot = { parts: Part[]; room: Room; projectName: string; photos: ReferencePhoto[]; selectedId: number | null }
@@ -213,6 +215,9 @@ function DraftNumberInput({ value, min, step = 1, suffix, onCommit, className = 
 export default function App() {
   const [screen,setScreen] = useState<'home'|'editor'>('home')
   const [reconstructionOpen,setReconstructionOpen] = useState(false)
+  const [objectPanelOpen,setObjectPanelOpen] = useState(false)
+  const [collapsedGroups,setCollapsedGroups] = useState<string[]>([])
+  const [selectedGroup,setSelectedGroup] = useState<string|null>(null)
   const [activeProjectId,setActiveProjectId] = useState<string|null>(() => readAutosave() ? 'legacy' : null)
   const [recentProjects,setRecentProjects] = useState<LibraryProject<ProjectSnapshot>[]>([])
   const [projectSearch,setProjectSearch] = useState('')
@@ -333,6 +338,14 @@ export default function App() {
   const commit = (next:Part[]) => { setHistory(h => ({past:[...h.past.slice(-60),parts],future:[]})); setParts(next); setMessage('Unsaved changes') }
   const undo = () => { if (!history.past.length) return; setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
   const redo = () => { if (!history.future.length) return; setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
+  const addGenerated = (spec:Spec) => {
+    const groupId=crypto.randomUUID()
+    const x=parts.length ? Math.max(...parts.map(p=>p.position[0]+p.size[0]/2))+spec.width/2+150 : 0
+    const generated=buildObject(spec,nextId,groupId,x,0)
+    commit([...parts,...generated]);setNextId(nextId+generated.length)
+    setSelectedId(nextId);setSelectedGroup(groupId);setMode('translate')
+    setObjectPanelOpen(false);setLeftTab('objects')
+  }
   const addPart = (type: Exclude<ShapeType,'model'>) => {
     const names = {box:'Block',sphere:'Sphere',cylinder:'Cylinder'}
     const size: [number,number,number] = type==='cylinder' ? [120,300,120] : [300,300,300]
@@ -369,9 +382,38 @@ export default function App() {
   const updateDimension = (axis:number,value:number) => { if (!selected || !Number.isFinite(value) || value<=0) return; commit(parts.map(p=>p.id===selected.id?{...p,size:p.size.map((v,i)=>i===axis?toMM(value):v) as Part['size']}:p)) }
   const updatePosition = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,position:p.position.map((v,i)=>i===axis?toMM(value):v) as Part['position']}:p)) }
   const updateRotation = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,rotation:p.rotation.map((v,i)=>i===axis?value*Math.PI/180:v) as Part['rotation']}:p)) }
-  const removeSelected = () => { if (!selected) return; commit(parts.filter(p=>p.id!==selected.id)); setSelectedId(null) }
-  const duplicateSelected = () => { if (!selected) return; const copy:Part={...selected,id:nextId,name:selected.name+' copy',position:[selected.position[0]+100,selected.position[1],selected.position[2]],rotation:[...selected.rotation]}; commit([...parts,copy]); setSelectedId(nextId); setNextId(v=>v+1) }
-  const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => { setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v)); setMessage('Unsaved changes') }
+  const removeSelected = () => {
+    if (!selected) return
+    commit(parts.filter(p=>selectedGroup ? p.groupId!==selectedGroup : p.id!==selected.id))
+    setSelectedId(null); setSelectedGroup(null)
+  }
+  const duplicateSelected = () => {
+    if (selected && selectedGroup) {
+      const members=parts.filter(p=>p.groupId===selectedGroup)
+      const groupId=crypto.randomUUID()
+      const copies=members.map((p,i)=>({...p,id:nextId+i,groupId,groupName:(p.groupName||'Object')+' copy',position:[p.position[0]+300,p.position[1],p.position[2]] as Part['position']}))
+      commit([...parts,...copies]);setSelectedId(nextId);setSelectedGroup(groupId);setNextId(nextId+copies.length);return
+    }
+    if (!selected) return; const copy:Part={...selected,id:nextId,name:selected.name+' copy',position:[selected.position[0]+100,selected.position[1],selected.position[2]],rotation:[...selected.rotation]}; commit([...parts,copy]); setSelectedId(nextId); setNextId(v=>v+1) }
+  const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => {
+    const original=dragStart.current?.find(v=>v.id===id)
+    if(selectedGroup && original) {
+      const matrix=(pos:Part['position'],rot:Part['rotation'],size:Part['size'])=>new THREE.Matrix4().compose(
+        new THREE.Vector3(...pos),new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)),new THREE.Vector3(...size))
+      const delta=matrix(p,r,s).multiply(matrix(original.position,original.rotation,original.size).invert())
+      const before=dragStart.current!
+      setParts(current=>current.map(v=>{
+        const old=before.find(b=>b.id===v.id)
+        if(!old||old.groupId!==selectedGroup)return v
+        const m=delta.clone().multiply(matrix(old.position,old.rotation,old.size))
+        const pos=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3()
+        m.decompose(pos,q,scale)
+        const e=new THREE.Euler().setFromQuaternion(q)
+        return {...v,position:[pos.x,pos.y,pos.z],rotation:[e.x,e.y,e.z],size:[Math.max(1,scale.x),Math.max(1,scale.y),Math.max(1,scale.z)]}
+      }))
+    } else setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v))
+    setMessage('Unsaved changes')
+  }
   const startTransform = () => { dragStart.current=parts }
   const endTransform = () => { if (dragStart.current) setHistory(h=>({past:[...h.past.slice(-60),dragStart.current!],future:[]})); dragStart.current=null }
   const focusSelected = () => {
@@ -589,6 +631,7 @@ export default function App() {
       <div className="top-actions">
         <button className="icon-button" title="Undo" onClick={undo} disabled={!history.past.length}><Undo2 size={17}/></button>
         <button className="icon-button" title="Redo" onClick={redo} disabled={!history.future.length}><Redo2 size={17}/></button><span className="top-divider"/>
+        <button className="subtle-button" onClick={()=>setObjectPanelOpen(true)}><Plus size={15}/> Generate object</button>
         <button className="subtle-button" onClick={()=>setReconstructionOpen(true)}><Images size={15}/> Reconstruct</button>
         <button className="subtle-button" onClick={returnHome}><HouseGlyph/> Home</button>
         <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
@@ -617,7 +660,17 @@ export default function App() {
           </div>
           <div className="panel-separator"/>
           <div className="panel-heading layer-heading"><span>SCENE OBJECTS</span><span className="count-pill">{parts.length}</span></div>
-          <div className="object-list">{parts.map(p=><div key={p.id} className={'object-row-wrap '+(selectedId===p.id?'active':'')}><button className="object-row" onClick={()=>{setSelectedId(p.id);setMode('select')}}><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+          <div className="object-list">{parts.map((p,index)=>{
+            const row=(item:Part)=><div key={item.id} className={'object-row-wrap '+(selectedId===item.id&&!selectedGroup?'active':'')}><button className="object-row" onClick={()=>{setSelectedGroup(null);setSelectedId(item.id);setMode('select')}}><span className="object-icon"><Box size={15}/></span><span className="object-name">{item.name}</span><span className="object-type">{item.type}</span></button></div>
+            if(!p.groupId)return row(p)
+            if(parts.findIndex(v=>v.groupId===p.groupId)!==index)return null
+            const members=parts.filter(v=>v.groupId===p.groupId), gid=p.groupId
+            const collapsed=collapsedGroups.includes(gid)
+            return <div key={gid}><div className={'object-row-wrap '+(selectedGroup===gid?'active':'')} style={{display:'flex'}}>
+              <button className="tiny-icon" title="Expand or collapse" onClick={()=>setCollapsedGroups(old=>collapsed?old.filter(v=>v!==gid):[...old,gid])}>{collapsed?'▸':'▾'}</button>
+              <button className="object-row" onClick={()=>{setSelectedId(p.id);setSelectedGroup(gid);setMode('translate')}}><span className="object-icon"><FolderOpen size={15}/></span><span className="object-name">{p.groupName||'Generated object'}</span><span className="object-type">{members.length}</span></button>
+            </div>{!collapsed&&<div style={{paddingLeft:18}}>{members.map(row)}</div>}</div>
+          })}
             {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}</div>
           <div className="left-footer"><Layers3 size={15}/> Scene hierarchy <span className="footer-spacer"/><span>{parts.length} items</span></div>
         </> : leftTab==='photos' ? <>
@@ -660,14 +713,14 @@ export default function App() {
             <button className="icon-button" title="Focus selected" onClick={focusSelected}><Eye size={16}/></button><button className="icon-button" title="Delete selected" onClick={removeSelected} disabled={!selected}><Trash2 size={15}/></button>
           </div>
         </div>
-        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={setSelectedId} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
+        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={id=>{setSelectedGroup(null);setSelectedId(id)}} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
         <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> Wheel: zoom <span>·</span> F: focus <span>·</span> Esc: select</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
-        <div className="inspector-header"><div><span className="eyebrow">PROPERTIES</span><h2>{selected?selected.name:'Scene settings'}</h2></div>{selected&&<div className="inspector-actions"><button className="tiny-icon" onClick={duplicateSelected} title="Duplicate"><Copy size={15}/></button><button className="tiny-icon danger" onClick={removeSelected} title="Delete"><X size={16}/></button></div>}</div>
-        {selected ? <div className="inspector-content">
+        <div className="inspector-header"><div><span className="eyebrow">PROPERTIES</span><h2>{selectedGroup ? (selected?.groupName||'Object group') : selected?selected.name:'Scene settings'}</h2></div>{selected&&<div className="inspector-actions"><button className="tiny-icon" onClick={duplicateSelected} title="Duplicate"><Copy size={15}/></button><button className="tiny-icon danger" onClick={removeSelected} title="Delete"><X size={16}/></button></div>}</div>
+        {selectedGroup && selected ? <div className="inspector-content"><p>Group selected. Use transform tools to move, rotate or scale all parts. Select a child to edit it individually.</p><button className="wide-action" onClick={duplicateSelected}>Duplicate group</button></div> : selected ? <div className="inspector-content">
           <div className="property-section"><div className="property-title"><span>IDENTITY</span></div><label className="name-field"><span>Name</span><input value={selected.name} onChange={e=>commit(parts.map(p=>p.id===selected.id?{...p,name:e.target.value}:p))}/></label><div className="meta-row"><span>Type</span><b>{selected.type==='model'?selected.fileName:selected.type}</b></div></div>
           <div className="property-section"><div className="property-title"><span>DIMENSIONS</span><span className="unit-toggle"><button className={unit==='mm'?'chosen':''} onClick={()=>setUnit('mm')}>mm</button><button className={unit==='cm'?'chosen':''} onClick={()=>setUnit('cm')}>cm</button></span></div>
             {(['Width','Height','Depth'] as const).map((label,axis)=><label className="field-row" key={label}><span>{label}</span><DraftNumberInput className="number-field" min={0.1} step={unit==='mm'?1:0.1} value={display(selected.size[axis])} suffix={unit} onCommit={value=>updateDimension(axis,value)}/></label>)}
@@ -685,6 +738,7 @@ export default function App() {
       </aside>
     </div>
     <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.4.0</span></footer>
+    {objectPanelOpen && <ObjectPanel onClose={()=>setObjectPanelOpen(false)} onAdd={addGenerated}/>}
     {reconstructionOpen && <ReconstructionPanel onClose={()=>setReconstructionOpen(false)} onCreate={applyReconstructionDraft}/>}
   </main>
 }
