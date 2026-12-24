@@ -117,7 +117,10 @@ function validateAnalysis(value, dimensions, outputMode) {
 }
 
 app.post('/api/reconstruct', async (req, res) => {
-  if (!apiKey) return res.status(503).json({ error: 'OpenRouter API key is not configured. Add it to the .env file and restart ROOMCRAFT.' })
+  const suppliedKey = req.get('x-openrouter-key')
+  if (suppliedKey && suppliedKey.trim().length > 500) return res.status(400).json({ error: 'API key is too long.' })
+  const requestApiKey = suppliedKey?.trim() || apiKey
+  if (!requestApiKey) return res.status(503).json({ error: 'OpenRouter API key is missing. Add it in ROOMCRAFT API settings or configure OPENROUTER_API_KEY in .env.' })
 
   const { photos, dimensions, mode } = req.body || {}
   if (!Array.isArray(photos) || photos.length < 1 || photos.length > 10) {
@@ -148,7 +151,7 @@ app.post('/api/reconstruct', async (req, res) => {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: 'Bearer ' + apiKey,
+        Authorization: 'Bearer ' + requestApiKey,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'http://localhost:5173',
         'X-Title': 'ROOMCRAFT',
@@ -175,7 +178,7 @@ app.post('/api/reconstruct', async (req, res) => {
       const repairResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer ' + apiKey,
+          Authorization: 'Bearer ' + requestApiKey,
           'Content-Type': 'application/json',
           'HTTP-Referer': 'http://localhost:5173',
           'X-Title': 'ROOMCRAFT JSON repair',
@@ -232,7 +235,10 @@ app.post('/api/reconstruct', async (req, res) => {
 
 const assistantRequests = new Map()
 app.post('/api/assistant/command', async (req, res) => {
-  if (!apiKey) return res.status(503).json({ error: 'OpenRouter API key is not configured. Add it to .env and restart ROOMCRAFT.' })
+  const suppliedKey = req.get('x-openrouter-key')
+  if (suppliedKey && suppliedKey.trim().length > 500) return res.status(400).json({ error: 'API key is too long.' })
+  const requestApiKey = suppliedKey?.trim() || apiKey
+  if (!requestApiKey) return res.status(503).json({ error: 'OpenRouter API key is missing. Add it in ROOMCRAFT API settings or configure OPENROUTER_API_KEY in .env.' })
   const now = Date.now()
   const key = req.ip || 'local'
   const previous = (assistantRequests.get(key) || []).filter(time => now - time < 60_000)
@@ -277,7 +283,7 @@ Rules:
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'ROOMCRAFT AI Assistant' },
+      headers: { Authorization: 'Bearer ' + requestApiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'ROOMCRAFT AI Assistant' },
       body: JSON.stringify({
         model, temperature: 0.12, max_tokens: 6000,
         reasoning: { max_tokens: 256, exclude: true },
