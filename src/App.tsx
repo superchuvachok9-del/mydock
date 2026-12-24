@@ -1,13 +1,13 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject, type ChangeEvent, type MouseEvent } from 'react'
 import { Canvas, useLoader } from '@react-three/fiber'
 import { Grid, OrbitControls, TransformControls } from '@react-three/drei'
-import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus } from 'lucide-react'
+import { Box, CircleHelp, Cylinder, Copy, DoorOpen, BedDouble, Table2, Eye, FolderOpen, Layers3, Maximize2, MousePointer2, Plus, Redo2, Rotate3D, Ruler, Save, Settings2, Shapes, Trash2, Undo2, Upload, X, Images, ImagePlus, Send, Sparkles } from 'lucide-react'
 import * as THREE from 'three'
 import { deleteLibraryProject, listLibraryProjects, loadLibraryProject, saveLibraryProject, type LibraryProject } from './projectLibrary'
 import { createProjectFile, parseProjectFile } from './projectFormat'
+import ReconstructionPanel, { type ReconstructionMode } from './ReconstructionPanel'
 import ObjectPanel from './ObjectPanel'
 import { buildObject, type Spec } from './objectGenerator'
-import ReconstructionPanel, { type ReconstructionMode } from './ReconstructionPanel'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
@@ -16,7 +16,7 @@ type ShapeType = 'box' | 'sphere' | 'cylinder' | 'model'
 type Unit = 'mm' | 'cm'
 type ToolMode = 'select' | 'translate' | 'rotate' | 'scale'
 type RoomShape = 'rectangle' | 'square' | 'narrow' | 'l-shape'
-type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; modelUrl?: string; fileName?: string; groupId?: string; groupName?: string }
+type Part = { id: number; name: string; type: ShapeType; size: [number, number, number]; position: [number, number, number]; rotation: [number, number, number]; color: string; folder?: string; modelUrl?: string; fileName?: string }
 type Room = { shape: RoomShape; width: number; depth: number; height: number }
 type ReferencePhoto = { id: string; name: string; dataUrl: string; addedAt: string }
 type ProjectSnapshot = { parts: Part[]; room: Room; projectName: string; photos: ReferencePhoto[]; selectedId: number | null }
@@ -94,8 +94,8 @@ function ImportedAsset({ part }: { part: Part }) {
   if (ext === 'stl') return <StlAsset url={part.modelUrl!} color={part.color} />
   return <GltfAsset url={part.modelUrl!} />
 }
-function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTransform, onStart, onEnd }: {
-  part: Part; selected: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: () => void
+function PartMesh({ part, selected, showControls = true, mode, snap, transformSpace, onSelect, onTransform, onStart, onEnd }: {
+  part: Part; selected: boolean; showControls?: boolean; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; onSelect: (event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => void
   onTransform: (p: [number,number,number], r: [number,number,number], s: [number,number,number]) => void
   onStart: () => void; onEnd: () => void
 }) {
@@ -104,11 +104,11 @@ function PartMesh({ part, selected, mode, snap, transformSpace, onSelect, onTran
   const content = part.type === 'model'
     ? <Suspense fallback={<mesh><boxGeometry args={[0.7,0.7,0.7]} /><meshStandardMaterial color="#aab4c2" wireframe /></mesh>}><ImportedAsset part={part} /></Suspense>
     : <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={selected ? '#8bb8ff' : part.color} roughness={0.68} metalness={0.02} /></mesh>
-  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onClick={e => { e.stopPropagation(); onSelect() }}>
+  const object = <group ref={objectRef} position={part.position.map(mm) as [number,number,number]} rotation={part.rotation} scale={part.size.map(mm) as [number,number,number]} onClick={e => { e.stopPropagation(); onSelect(e) }}>
     {content}
     {selected && part.type !== 'model' && <lineSegments geometry={new THREE.EdgesGeometry(geometry)}><lineBasicMaterial color="#2868cf" /></lineSegments>}
   </group>
-  if (!selected || mode === 'select') return object
+  if (!selected || mode === 'select' || !showControls) return object
 
   // Keep the live Three.js transform out of React state while dragging.
   // Re-rendering on every pointer movement reapplies stale position/scale props
@@ -155,16 +155,92 @@ function RoomShell({ room }: { room: Room }) {
     <lineSegments position={[0,0.001,0]}><edgesGeometry args={[new THREE.BoxGeometry(w,0.002,d)]} /><lineBasicMaterial color="#b9c5d0" /></lineSegments>
   </group>
 }
-function Scene({ parts, selectedId, mode, snap, transformSpace, room, onSelect, onTransform, onStart, onEnd, controlsRef }: {
-  parts: Part[]; selectedId: number | null; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room; onSelect: (id: number|null) => void
+function MultiTransformControls({ parts, selectedIds, mode, snap, transformSpace, onTransform, onStart, onEnd }: {
+  parts: Part[]; selectedIds: number[]; mode: ToolMode; snap: number; transformSpace: 'world'|'local'
+  onTransform: (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => void
+  onStart: () => void; onEnd: () => void
+}) {
+  const groupRef = useRef<THREE.Group>(null!)
+  const startGroupMatrix = useRef(new THREE.Matrix4())
+  const startObjects = useRef<{ id: number; matrix: THREE.Matrix4 }[]>([])
+  const selectedParts = parts.filter(part => selectedIds.includes(part.id))
+  useEffect(() => {
+    const group = groupRef.current
+    if (!group || !selectedParts.length) return
+    group.position.set(
+      selectedParts.reduce((sum, part) => sum + mm(part.position[0]), 0) / selectedParts.length,
+      selectedParts.reduce((sum, part) => sum + mm(part.position[1]), 0) / selectedParts.length,
+      selectedParts.reduce((sum, part) => sum + mm(part.position[2]), 0) / selectedParts.length
+    )
+    group.rotation.set(0, 0, 0)
+    group.scale.set(1, 1, 1)
+    group.updateMatrixWorld(true)
+  }, [selectedIds.join(',')])
+  if (selectedParts.length < 2 || mode === 'select') return null
+  const begin = () => {
+    const group = groupRef.current
+    if (!group) return
+    group.updateMatrixWorld(true)
+    startGroupMatrix.current.copy(group.matrixWorld)
+    startObjects.current = selectedParts.map(part => {
+      const position = new THREE.Vector3(...part.position.map(mm) as [number,number,number])
+      const rotation = new THREE.Euler(...part.rotation)
+      const quaternion = new THREE.Quaternion().setFromEuler(rotation)
+      const scale = new THREE.Vector3(...part.size.map(mm) as [number,number,number])
+      return { id: part.id, matrix: new THREE.Matrix4().compose(position, quaternion, scale) }
+    })
+    onStart()
+  }
+  const applyTransform = () => {
+    const group = groupRef.current
+    if (!group || !startObjects.current.length) return
+    group.updateMatrixWorld(true)
+    const delta = group.matrixWorld.clone().multiply(startGroupMatrix.current.clone().invert())
+    const updates = startObjects.current.map(item => {
+      const transformed = delta.clone().multiply(item.matrix)
+      const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3()
+      transformed.decompose(position, quaternion, scale)
+      const euler = new THREE.Euler().setFromQuaternion(quaternion)
+      return {
+        id: item.id,
+        position: [position.x * 1000, position.y * 1000, position.z * 1000] as [number,number,number],
+        rotation: [euler.x, euler.y, euler.z] as [number,number,number],
+        size: [Math.abs(scale.x) * 1000, Math.abs(scale.y) * 1000, Math.abs(scale.z) * 1000] as [number,number,number]
+      }
+    })
+    onTransform(updates)
+  }
+  const finish = () => {
+    applyTransform()
+    startObjects.current = []
+    onEnd()
+  }
+  return <><group ref={groupRef} /><TransformControls
+    object={groupRef}
+    mode={mode === 'translate' ? 'translate' : mode === 'rotate' ? 'rotate' : 'scale'}
+    translationSnap={snap ? mm(snap) : undefined}
+    rotationSnap={Math.PI / 36}
+    scaleSnap={0.01}
+    space={transformSpace}
+    size={1.15}
+    onMouseDown={begin}
+    onObjectChange={applyTransform}
+    onMouseUp={finish}
+  /></>
+}
+function Scene({ parts, selectedId, selectedIds, mode, snap, transformSpace, room, onSelect, onTransform, onTransformMany, onStart, onEnd, controlsRef }: {
+  parts: Part[]; selectedId: number | null; selectedIds: number[]; mode: ToolMode; snap: number; transformSpace: 'world'|'local'; room: Room
+  onSelect: (id: number|null, modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => void
   onTransform: (id: number,p: [number,number,number],r: [number,number,number],s: [number,number,number]) => void
+  onTransformMany: (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => void
   onStart: () => void; onEnd: () => void; controlsRef: RefObject<any>
 }) {
   return <Canvas shadows camera={{ position: [3.3,2.5,4.1], fov: 42 }} onPointerMissed={() => onSelect(null)}>
     <color attach="background" args={['#f3f5f7']} /><ambientLight intensity={0.78} />
     <directionalLight position={[4,7,5]} intensity={2.1} castShadow shadow-mapSize={[1024,1024]} />
     <RoomShell room={room} />
-    {parts.map(p => <PartMesh key={p.id} part={p} selected={p.id===selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={() => onSelect(p.id)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
+    {parts.map(p => <PartMesh key={p.id} part={p} selected={selectedIds.includes(p.id)} showControls={selectedIds.length === 1 && p.id === selectedId} mode={mode} snap={snap} transformSpace={transformSpace} onSelect={modifiers => onSelect(p.id, modifiers)} onTransform={(pos,rot,size) => onTransform(p.id,pos,rot,size)} onStart={onStart} onEnd={onEnd} />)}
+    <MultiTransformControls parts={parts} selectedIds={selectedIds} mode={mode} snap={snap} transformSpace={transformSpace} onTransform={onTransformMany} onStart={onStart} onEnd={onEnd} />
     <Grid position={[0,-0.006,0]} args={[20,20]} cellSize={0.1} cellThickness={0.45} cellColor="#d7dfe6" sectionSize={1} sectionThickness={0.8} sectionColor="#bdc9d5" fadeDistance={14} infiniteGrid />
     <OrbitControls ref={controlsRef} makeDefault enabled target={[0,0.65,0]} minDistance={0.08} maxDistance={80} enableDamping dampingFactor={0.08} rotateSpeed={0.8} panSpeed={0.9} zoomSpeed={0.9} mouseButtons={{ LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />
   </Canvas>
@@ -216,14 +292,19 @@ export default function App() {
   const [screen,setScreen] = useState<'home'|'editor'>('home')
   const [reconstructionOpen,setReconstructionOpen] = useState(false)
   const [objectPanelOpen,setObjectPanelOpen] = useState(false)
-  const [collapsedGroups,setCollapsedGroups] = useState<string[]>([])
-  const [selectedGroup,setSelectedGroup] = useState<string|null>(null)
+  const [aiOpen,setAiOpen] = useState(false)
+  const [aiDraft,setAiDraft] = useState('')
+  const [aiLoading,setAiLoading] = useState(false)
+  const [aiMessages,setAiMessages] = useState<{role:'user'|'assistant';content:string}[]>([{role:'assistant',content:'Hi! I can create shapes and editable furniture, place objects by coordinates or relative to other items, and modify the current scene. What should we build?'}])
+  const aiScrollRef = useRef<HTMLDivElement>(null)
   const [activeProjectId,setActiveProjectId] = useState<string|null>(() => readAutosave() ? 'legacy' : null)
   const [recentProjects,setRecentProjects] = useState<LibraryProject<ProjectSnapshot>[]>([])
   const [projectSearch,setProjectSearch] = useState('')
   const [sortOrder,setSortOrder] = useState<'recent'|'oldest'>('recent')
   const [parts,setParts] = useState<Part[]>(() => readAutosave()?.parts ?? initialParts)
   const [selectedId,setSelectedId] = useState<number|null>(() => readAutosave()?.selectedId ?? 5)
+  const [selectedIds,setSelectedIds] = useState<number[]>(() => { const id = readAutosave()?.selectedId ?? 5; return id === null ? [] : [id] })
+  const selectionAnchor = useRef<number | null>(null)
   const [unit,setUnit] = useState<Unit>('mm')
   const [mode,setMode] = useState<ToolMode>('select')
   const [transformSpace,setTransformSpace] = useState<'world'|'local'>('world')
@@ -231,6 +312,9 @@ export default function App() {
   const [snap,setSnap] = useState(10)
   const [nextId,setNextId] = useState(() => Math.max(6, ...((readAutosave()?.parts ?? initialParts).map(p => p.id + 1))))
   const [history,setHistory] = useState<{past:Part[][];future:Part[][]}>({past:[],future:[]})
+  const clipboardRef = useRef<Part[]|null>(null)
+  const [collapsedFolders,setCollapsedFolders] = useState<string[]>([])
+  const draggedPartIds = useRef<number[]>([])
   const [leftTab,setLeftTab] = useState<'objects'|'room'|'photos'>('objects')
   const [projectName,setProjectName] = useState(() => readAutosave()?.projectName ?? 'Untitled project')
   const [photos,setPhotos] = useState<ReferencePhoto[]>(() => readAutosave()?.photos ?? [])
@@ -290,11 +374,13 @@ export default function App() {
     setRoom({ shape: 'rectangle', width: 4000, depth: 3500, height: 2700 })
     setPhotos([])
     setSelectedId(null)
+    setSelectedIds([])
+    selectionAnchor.current = null
     setNextId(1)
     setHistory({ past: [], future: [] })
     setLeftTab('objects')
     setMessage('New project')
-    setSelectedGroup(null); setScreen('editor')
+    setScreen('editor')
   }
   const openRecentProject = async (id: string) => {
     try {
@@ -307,6 +393,8 @@ export default function App() {
       setRoom(data.room)
       setPhotos(data.photos ?? [])
       setSelectedId(data.selectedId ?? data.parts[0]?.id ?? null)
+      setSelectedIds(data.selectedId == null && !data.parts[0] ? [] : [data.selectedId ?? data.parts[0].id])
+      selectionAnchor.current = data.selectedId ?? data.parts[0]?.id ?? null
       setNextId(Math.max(1, ...((data.parts ?? []).map(part => part.id + 1))))
       setHistory({ past: [], future: [] })
       setLeftTab('objects')
@@ -332,25 +420,100 @@ export default function App() {
     setScreen('home')
   }
   const selected = parts.find(p => p.id===selectedId) ?? null
+  const selectFromScene = (id: number | null, modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
+    if (id === null) { setSelectedId(null); setSelectedIds([]); selectionAnchor.current = null; return }
+    selectFromList(id, modifiers ?? { shiftKey: false, ctrlKey: false, metaKey: false })
+  }
+  const selectFromList = (id: number, event: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
+    const folders = [...new Set(parts.map(part => part.folder).filter((folder): folder is string => Boolean(folder)))]
+    const visibleParts = folders.flatMap(folder => collapsedFolders.includes(folder) ? [] : parts.filter(part => part.folder === folder)).concat(parts.filter(part => !part.folder))
+    const currentIndex = visibleParts.findIndex(part => part.id === id)
+    if (event.shiftKey && selectionAnchor.current !== null) {
+      const anchorIndex = visibleParts.findIndex(part => part.id === selectionAnchor.current)
+      if (anchorIndex >= 0 && currentIndex >= 0) {
+        const low = Math.min(anchorIndex, currentIndex), high = Math.max(anchorIndex, currentIndex)
+        const range = visibleParts.slice(low, high + 1).map(part => part.id)
+        setSelectedIds(range)
+        setSelectedId(id)
+        return
+      }
+    }
+    if (event.ctrlKey || event.metaKey) {
+      const next = selectedIds.includes(id) ? selectedIds.filter(value => value !== id) : [...selectedIds, id]
+      setSelectedIds(next)
+      setSelectedId(next.includes(id) ? id : (next[next.length - 1] ?? null))
+      selectionAnchor.current = id
+      return
+    }
+    setSelectedIds([id])
+    setSelectedId(id)
+    selectionAnchor.current = id
+  }
   const factor = unit==='mm' ? 1 : 10
   const display = (v:number) => Number((v/factor).toFixed(1))
   const toMM = (v:number) => v*factor
   const commit = (next:Part[]) => { setHistory(h => ({past:[...h.past.slice(-60),parts],future:[]})); setParts(next); setMessage('Unsaved changes') }
-  const undo = () => { if (!history.past.length) return; setSelectedGroup(null); setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
-  const redo = () => { if (!history.future.length) return; setSelectedGroup(null); setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
-  const addGenerated = (spec:Spec) => {
-    const groupId=crypto.randomUUID()
-    const x=parts.length ? Math.max(...parts.map(p=>p.position[0]+p.size[0]/2))+spec.width/2+150 : 0
-    const generated=buildObject(spec,nextId,groupId,x,0)
-    commit([...parts,...generated]);setNextId(nextId+generated.length)
-    setSelectedId(nextId);setSelectedGroup(groupId);setMode('translate')
-    setObjectPanelOpen(false);setLeftTab('objects')
+  const undo = () => { if (!history.past.length) return; setParts(history.past[history.past.length-1]); setHistory({past:history.past.slice(0,-1),future:[...history.future,parts]}); setMessage('Unsaved changes') }
+  const sendAiMessage = async () => {
+    const prompt = aiDraft.trim()
+    if (!prompt || aiLoading) return
+    const historyForRequest = aiMessages.slice(-8).map(item => ({ role:item.role, content:item.content }))
+    setAiMessages(current => [...current, { role:'user', content:prompt }])
+    setAiDraft('')
+    setAiLoading(true)
+    try {
+      const response = await fetch('/api/assistant/command', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ message:prompt, history:historyForRequest, selectedId, room, objects:parts.map(({id,name,type,size,position,rotation,color})=>({id,name,type,size,position,rotation,color})) })
+      })
+      const payload = await response.json().catch(()=>({}))
+      if (!response.ok) throw new Error(payload.error || 'AI assistant request failed.')
+      const operations = Array.isArray(payload.operations) ? payload.operations : []
+      let next = [...parts]
+      let nextIdValue = nextId
+      let createdFirst:number|null = null
+      for (const operation of operations) {
+        if (operation.action === 'create' && operation.object) {
+          const object = operation.object
+          const part:Part = { id:nextIdValue++, name:String(object.name||'AI object'), type:object.type, size:object.size as [number,number,number], position:object.position as [number,number,number], rotation:object.rotation as [number,number,number], color:String(object.color||'#b99a78') }
+          if (createdFirst===null) createdFirst=part.id
+          next.push(part)
+        } else if (operation.action === 'update') {
+          next = next.map(part => part.id===operation.id ? {...part, ...(operation.position?{position:operation.position}:{}), ...(operation.rotation?{rotation:operation.rotation}:{}), ...(operation.size?{size:operation.size}:{}), ...(operation.color?{color:operation.color}:{})} : part)
+        } else if (operation.action === 'delete') {
+          next = next.filter(part => part.id!==operation.id)
+        }
+      }
+      if (operations.length) {
+        commit(next)
+        setNextId(nextIdValue)
+        if (createdFirst!==null) { setSelectedId(createdFirst); setSelectedIds([createdFirst]) }
+        else if (selectedId!==null && !next.some(part=>part.id===selectedId)) { setSelectedId(null); setSelectedIds([]) }
+        else setSelectedIds(current=>current.filter(id=>next.some(part=>part.id===id)))
+        setMessage('AI changes applied')
+      }
+      setAiMessages(current=>[...current,{role:'assistant',content:String(payload.reply|| (operations.length?'Done. Changes applied to the scene.':'I could not make that change.'))}])
+    } catch (error) {
+      setAiMessages(current=>[...current,{role:'assistant',content:error instanceof Error?error.message:'Something went wrong. Please try again.'}])
+    } finally { setAiLoading(false) }
+  }
+  const redo = () => { if (!history.future.length) return; setParts(history.future[history.future.length-1]); setHistory({past:[...history.past,parts],future:history.future.slice(0,-1)}); setMessage('Unsaved changes') }
+  const addGenerated = (spec: Spec) => {
+    const groupId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36)
+    const x = parts.length ? Math.max(...parts.map(p => p.position[0] + p.size[0]/2)) + spec.width/2 + 150 : 0
+    const generated: Part[] = buildObject(spec, nextId, groupId, x, 0).map(p => ({ ...p, folder: spec.name + ' ' + groupId.slice(0, 6) }))
+    if (!generated.length) return
+    commit([...parts, ...generated])
+    setNextId(nextId + generated.length)
+    setSelectedId(generated[0].id); setSelectedIds(generated.map(p => p.id)); selectionAnchor.current = generated[0].id
+    setCollapsedFolders(current => current.filter(f => f !== generated[0].folder))
+    setMode('translate'); setObjectPanelOpen(false); setLeftTab('objects')
   }
   const addPart = (type: Exclude<ShapeType,'model'>) => {
     const names = {box:'Block',sphere:'Sphere',cylinder:'Cylinder'}
     const size: [number,number,number] = type==='cylinder' ? [120,300,120] : [300,300,300]
     const part:Part = {id:nextId,name:names[type],type,size,position:[0,size[1]/2,0],rotation:[0,0,0],color:'#bd9568'}
-    commit([...parts,part]); setSelectedId(nextId); setNextId(v=>v+1)
+    commit([...parts,part]); setSelectedId(nextId); setSelectedIds([nextId]); selectionAnchor.current=nextId; setNextId(v=>v+1)
   }
   const addFurniturePreset = (kind: 'table'|'desk'|'bed') => {
     const base = nextId
@@ -377,43 +540,79 @@ export default function App() {
       make(1,'Mattress',[1400,180,2000],[0,290,0],'#e1ded7'),
       make(2,'Headboard',[1500,900,60],[0,540,-1020],'#a98c70'),
     ]
-    commit([...parts,...preset]); setSelectedId(base); setNextId(base+preset.length)
+    commit([...parts,...preset]); setSelectedId(base); setSelectedIds(preset.map(part=>part.id)); selectionAnchor.current=base; setNextId(base+preset.length)
   }
   const updateDimension = (axis:number,value:number) => { if (!selected || !Number.isFinite(value) || value<=0) return; commit(parts.map(p=>p.id===selected.id?{...p,size:p.size.map((v,i)=>i===axis?toMM(value):v) as Part['size']}:p)) }
   const updatePosition = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,position:p.position.map((v,i)=>i===axis?toMM(value):v) as Part['position']}:p)) }
   const updateRotation = (axis:number,value:number) => { if (!selected || !Number.isFinite(value)) return; commit(parts.map(p=>p.id===selected.id?{...p,rotation:p.rotation.map((v,i)=>i===axis?value*Math.PI/180:v) as Part['rotation']}:p)) }
-  const removeSelected = () => {
-    if (!selected) return
-    commit(parts.filter(p=>selectedGroup ? p.groupId!==selectedGroup : p.id!==selected.id))
-    setSelectedId(null); setSelectedGroup(null)
+  const removeSelected = () => { const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []; if (!ids.length) return; commit(parts.filter(p=>!ids.includes(p.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current = null }
+  const duplicateSelected = () => { const source = parts.filter(part => selectedIds.includes(part.id)); if (!source.length && selected) source.push(selected); if (!source.length) return; const copies = source.map((part,index): Part => ({ ...part, id: nextId + index, name: part.name + ' copy', position: [part.position[0] + 100, part.position[1], part.position[2] + 100], rotation: [...part.rotation], size: [...part.size] })); commit([...parts,...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value=>value+copies.length) }
+  const createFolder = () => {
+    const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
+    if (!ids.length) { window.alert('Select one or more objects first.'); return }
+    const name = window.prompt('Folder name', selected?.folder || 'New folder')?.trim()
+    if (!name) return
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder: name } : part))
+    setCollapsedFolders(current => current.filter(folder => folder !== name))
   }
-  const duplicateSelected = () => {
-    if (selected && selectedGroup) {
-      const members=parts.filter(p=>p.groupId===selectedGroup)
-      const groupId=crypto.randomUUID()
-      const copies=members.map((p,i)=>({...p,id:nextId+i,groupId,groupName:(p.groupName||'Object')+' copy',position:[p.position[0]+300,p.position[1],p.position[2]] as Part['position']}))
-      commit([...parts,...copies]);setSelectedId(nextId);setSelectedGroup(groupId);setNextId(nextId+copies.length);return
+  const reorderPart = (targetId: number, targetFolder?: string, insertAfter = false) => {
+    const sourceIds = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!sourceIds.length || sourceIds.includes(targetId)) return
+    const sources = parts.filter(part => sourceIds.includes(part.id))
+    const target = parts.find(part => part.id === targetId)
+    if (!sources.length || !target) return
+    const next = parts.filter(part => !sourceIds.includes(part.id))
+    const index = next.findIndex(part => part.id === targetId)
+    const folder = targetFolder === undefined ? target.folder : (targetFolder || undefined)
+    next.splice(index < 0 ? next.length : index + (insertAfter ? 1 : 0), 0, ...sources.map(part => ({ ...part, folder })))
+    commit(next)
+    setSelectedId(sources[0].id)
+    setSelectedIds(sources.map(part=>part.id))
+  }
+  const dropIntoFolder = (folder: string) => {
+    const ids = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!ids.length) return
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder } : part))
+    setSelectedId(ids[0])
+    setSelectedIds(ids)
+  }
+  const dropToRoot = () => {
+    const ids = draggedPartIds.current
+    draggedPartIds.current = []
+    if (!ids.length) return
+    commit(parts.map(part => ids.includes(part.id) ? { ...part, folder: undefined } : part))
+    setSelectedId(ids[0])
+    setSelectedIds(ids)
+  }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(target.tagName))) return
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const ids = selectedIds.length ? selectedIds : selected ? [selected.id] : []
+        if (ids.length) { commit(parts.filter(part=>!ids.includes(part.id))); setSelectedId(null); setSelectedIds([]); selectionAnchor.current=null; event.preventDefault() }
+        return
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      if (event.key.toLowerCase() === 'c' && (selectedIds.length || selected)) {
+        const sources = parts.filter(part => selectedIds.includes(part.id))
+        const copySources = sources.length ? sources : selected ? [selected] : []
+        clipboardRef.current = copySources.map(part => ({ ...part, position: [...part.position], rotation: [...part.rotation], size: [...part.size] }))
+        event.preventDefault()
+      } else if (event.key.toLowerCase() === 'v' && clipboardRef.current?.length) {
+        const sources = clipboardRef.current
+        const copies = sources.map((source,index): Part => ({ ...source, id: nextId + index, name: source.name + ' copy', position: [source.position[0] + 150, source.position[1], source.position[2] + 150], rotation: [...source.rotation], size: [...source.size] }))
+        commit([...parts, ...copies]); setSelectedId(copies[0].id); setSelectedIds(copies.map(part=>part.id)); setNextId(value => value + copies.length)
+        event.preventDefault()
+      }
     }
-    if (!selected) return; const copy:Part={...selected,id:nextId,name:selected.name+' copy',position:[selected.position[0]+100,selected.position[1],selected.position[2]],rotation:[...selected.rotation]}; commit([...parts,copy]); setSelectedId(nextId); setNextId(v=>v+1) }
-  const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => {
-    const original=dragStart.current?.find(v=>v.id===id)
-    if(selectedGroup && original) {
-      const matrix=(pos:Part['position'],rot:Part['rotation'],size:Part['size'])=>new THREE.Matrix4().compose(
-        new THREE.Vector3(...pos),new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)),new THREE.Vector3(...size))
-      const delta=matrix(p,r,s).multiply(matrix(original.position,original.rotation,original.size).invert())
-      const before=dragStart.current!
-      setParts(current=>current.map(v=>{
-        const old=before.find(b=>b.id===v.id)
-        if(!old||old.groupId!==selectedGroup)return v
-        const m=delta.clone().multiply(matrix(old.position,old.rotation,old.size))
-        const pos=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3()
-        m.decompose(pos,q,scale)
-        const e=new THREE.Euler().setFromQuaternion(q)
-        return {...v,position:[pos.x,pos.y,pos.z] as Part['position'],rotation:[e.x,e.y,e.z] as Part['rotation'],size:[Math.max(1,scale.x),Math.max(1,scale.y),Math.max(1,scale.z)] as Part['size']}
-      }))
-    } else setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v))
-    setMessage('Unsaved changes')
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selected, selectedIds, parts, nextId])
+  const transformPart = (id:number,p:[number,number,number],r:[number,number,number],s:[number,number,number]) => { setParts(current=>current.map(v=>v.id===id?{...v,position:p,rotation:r,size:s}:v)); setMessage('Unsaved changes') }
+  const transformMany = (updates: { id: number; position: [number,number,number]; rotation: [number,number,number]; size: [number,number,number] }[]) => { const byId = new Map(updates.map(update=>[update.id,update])); setParts(current=>current.map(part=>{const update=byId.get(part.id);return update?{...part,position:update.position,rotation:update.rotation,size:update.size}:part})); setMessage('Unsaved changes') }
   const startTransform = () => { dragStart.current=parts }
   const endTransform = () => { if (dragStart.current) setHistory(h=>({past:[...h.past.slice(-60),dragStart.current!],future:[]})); dragStart.current=null }
   const focusSelected = () => {
@@ -444,7 +643,7 @@ export default function App() {
     try {
       const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(new Error('Read failed'));reader.onerror=()=>reject(new Error('Read failed'));reader.readAsDataURL(file)})
       const part:Part={id:nextId,name:file.name.replace(/\.[^.]+$/,''),type:'model',size:[1000,1000,1000],position:[0,500,0],rotation:[0,0,0],color:'#b8a184',modelUrl:dataUrl,fileName:file.name}
-      commit([...parts,part]);setSelectedId(nextId);setNextId(v=>v+1)
+      commit([...parts,part]);setSelectedId(nextId);setSelectedIds([nextId]);selectionAnchor.current=nextId;setNextId(v=>v+1)
     } catch { window.alert('The selected model could not be read.') }
     e.target.value=''
   }
@@ -502,6 +701,8 @@ export default function App() {
     setRoom(result.room)
     setPhotos(current => [...current, ...result.photos].slice(0, 10))
     setSelectedId(nextParts[0]?.id ?? null)
+    setSelectedIds(nextParts[0] ? [nextParts[0].id] : [])
+    selectionAnchor.current = nextParts[0]?.id ?? null
     setNextId(Math.max(1, ...nextParts.map(part => part.id + 1)))
     setLeftTab('objects')
     setMode('select')
@@ -535,6 +736,8 @@ export default function App() {
       setPhotos(imported.photos ?? [])
       setProjectName(imported.projectName)
       setSelectedId(imported.parts[0]?.id ?? null)
+    setSelectedIds(imported.parts[0] ? [imported.parts[0].id] : [])
+    selectionAnchor.current = imported.parts[0]?.id ?? null
       setNextId(Math.max(0, ...imported.parts.map(p => p.id)) + 1)
       setHistory({ past: [], future: [] })
       setActiveProjectId('project-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now().toString(36)))
@@ -613,13 +816,42 @@ export default function App() {
   if (screen === 'home') {
     const filteredProjects = recentProjects.filter(project => project.name.toLowerCase().includes(projectSearch.toLowerCase())).sort((a,b) => sortOrder === 'recent' ? b.updatedAt.localeCompare(a.updatedAt) : a.updatedAt.localeCompare(b.updatedAt))
     return <main className="home-shell">
-      <header className="home-topbar"><a className="home-brand" href="#" onClick={event => event.preventDefault()}><span className="home-brand-mark"><Shapes size={20}/></span><span>ROOMCRAFT</span></a><div className="home-topbar-right"><span className="home-local-indicator"><i/> Projects stored on this device</span><button className="home-avatar" title="Local workspace">RC</button></div></header>
-      <section className="home-content">
-        <div className="home-welcome"><div><span className="home-kicker">YOUR CREATIVE WORKSPACE</span><h1>Design a space<br/><em>that feels like yours.</em></h1><p>Bring your ideas to life. Start from an empty room or jump back into a recent project.</p></div><div className="home-hero-art"><div className="hero-glow"/><div className="hero-room"><div className="hero-back-wall"/><div className="hero-side-wall"/><div className="hero-floor"/><div className="hero-window"/><div className="hero-sofa"><i/><b/><span/></div><div className="hero-table"/><div className="hero-plant"><i/><b/><span/></div></div><span className="hero-label">ROOMCRAFT / STUDIO</span></div></div>
-        <div className="home-action-row"><button className="home-create-card" onClick={createNewProject}><span className="home-create-icon"><Plus size={22}/></span><span><b>Create new project</b><small>Start with a blank room and build your space</small></span><ArrowGlyph/></button><button className="home-open-card" onClick={()=>projectInput.current?.click()}><FolderOpen size={19}/><span><b>Open a project</b><small>Import a .roomcraft file</small></span></button></div>
-        <div className="home-project-heading"><div><span className="home-kicker">YOUR WORK</span><h2>Recent projects <span>{recentProjects.length}</span></h2></div><div className="home-project-tools"><label className="home-search"><SearchGlyph/><input value={projectSearch} onChange={event=>setProjectSearch(event.target.value)} placeholder="Search projects..."/></label><button className="home-sort-button" onClick={()=>setSortOrder(current => current === 'recent' ? 'oldest' : 'recent')}><SortGlyph/> {sortOrder === 'recent' ? 'Recent' : 'Oldest'}</button></div></div>
-        {filteredProjects.length ? <div className="home-project-grid">{filteredProjects.map(project=><article className="home-project-card" key={project.id}><button className="home-project-open" onClick={()=>void openRecentProject(project.id)}><div className="home-project-preview">{project.data.photos?.[0]?.dataUrl && <img className="home-project-photo" src={project.data.photos[0].dataUrl} alt="Project reference"/>}<div className="preview-grid-lines"/><div className="preview-room-shape"><span/><i/><b/></div><div className="preview-object-count">{project.data.parts?.length ?? 0} OBJECTS</div></div><div className="home-project-info"><div><h3>{project.name || 'Untitled project'}</h3><p>{new Date(project.updatedAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})} · {project.data.room?.width ?? 0} × {project.data.room?.depth ?? 0} mm</p></div><span className="project-card-arrow"><ArrowGlyph/></span></div></button><button className="home-project-menu" title="Delete project" onClick={()=>void removeRecentProject(project.id)}><Trash2 size={15}/></button></article>)}</div> : <div className="home-empty"><div className="home-empty-icon"><FolderOpen size={25}/></div><b>{projectSearch ? 'No matching projects' : 'Your next great space starts here'}</b><p>{projectSearch ? 'Try another project name.' : 'Create your first ROOMCRAFT project and it will appear here automatically.'}</p>{!projectSearch&&<button onClick={createNewProject}>Create your first project <ArrowGlyph/></button>}</div>}
-        <footer className="home-footer"><span>ROOMCRAFT STUDIO</span><span>DESIGN · VISUALIZE · CREATE</span><span>0.4.0</span></footer>
+      <aside className="home-sidebar">
+        <a className="home-brand" href="#" onClick={event => event.preventDefault()}><span className="home-brand-mark"><Shapes size={17}/></span><span>ROOMCRAFT</span></a>
+        <div className="home-nav-label">WORKSPACE</div>
+        <button className="home-nav-item active"><FolderOpen size={16}/><span>Projects</span><small>{recentProjects.length}</small></button>
+        <div className="home-sidebar-bottom">
+          <div className="home-device-mark"><i/>Local workspace</div>
+          <span>Your projects are saved on this device.</span>
+          <small>ROOMCRAFT · 0.4.0</small>
+        </div>
+      </aside>
+      <section className="home-main">
+        <header className="home-header"><div className="home-breadcrumb">WORKSPACE <span>/</span> PROJECTS</div><div className="home-header-note"><span className="home-status-dot"/> Saved locally</div></header>
+        <div className="home-content">
+          <div className="home-page-heading">
+            <div><span className="home-kicker">YOUR WORKSPACE</span><h1>Projects</h1><p>Pick up where you left off or start with an empty room.</p></div>
+            <button className="home-new-button" onClick={createNewProject}><Plus size={16}/> New project</button>
+          </div>
+          <div className="home-start-grid">
+            <button className="home-start-card" onClick={createNewProject}>
+              <span className="home-start-visual"><span className="start-room-outline"><i/><b/></span><span className="start-plus"><Plus size={17}/></span></span>
+              <span className="home-start-copy"><b>Start a new room</b><small>Create a blank project and set your dimensions.</small></span><span className="home-start-arrow"><ArrowGlyph/></span>
+            </button>
+            <button className="home-import-card" onClick={()=>projectInput.current?.click()}><span className="home-import-icon"><FolderOpen size={18}/></span><span><b>Open existing project</b><small>Import a .roomcraft file from your computer.</small></span><ArrowGlyph/></button>
+          </div>
+          <div className="home-project-heading">
+            <div><h2>Recent projects <span>{recentProjects.length}</span></h2><p>Your locally saved designs</p></div>
+            <div className="home-project-tools"><label className="home-search"><SearchGlyph/><input value={projectSearch} onChange={event=>setProjectSearch(event.target.value)} placeholder="Find a project"/></label><button className="home-sort-button" onClick={()=>setSortOrder(current => current === 'recent' ? 'oldest' : 'recent')}><SortGlyph/> {sortOrder === 'recent' ? 'Newest first' : 'Oldest first'}</button></div>
+          </div>
+          {filteredProjects.length ? <div className="home-project-grid">{filteredProjects.map(project=><article className="home-project-card" key={project.id}>
+            <button className="home-project-open" onClick={()=>void openRecentProject(project.id)}>
+              <div className="home-project-preview">{project.data.photos?.[0]?.dataUrl ? <img className="home-project-photo" src={project.data.photos[0].dataUrl} alt="Project reference"/> : <div className="project-plan"><span/><i/><b/></div>}</div>
+              <div className="home-project-info"><div><h3>{project.name || 'Untitled project'}</h3><p>Edited {new Date(project.updatedAt).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</p></div><div className="home-project-details"><span>{project.data.room?.width ?? 0} × {project.data.room?.depth ?? 0} mm</span><span>{project.data.parts?.length ?? 0} objects</span></div><span className="project-card-arrow"><ArrowGlyph/></span></div>
+            </button><button className="home-project-menu" title="Delete project" onClick={()=>void removeRecentProject(project.id)}><Trash2 size={14}/></button>
+          </article>)}</div> : <div className="home-empty"><div className="home-empty-icon"><FolderOpen size={21}/></div><b>{projectSearch ? 'No projects found' : 'No projects yet'}</b><p>{projectSearch ? 'Try a different project name.' : 'Your designs will appear here after you create and save your first room.'}</p>{!projectSearch&&<button onClick={createNewProject}><Plus size={15}/> Create a project</button>}</div>}
+          <footer className="home-footer"><span>ROOMCRAFT</span><span>LOCAL PROJECT LIBRARY</span></footer>
+        </div>
       </section>
       <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
     </main>
@@ -632,6 +864,7 @@ export default function App() {
         <button className="icon-button" title="Undo" onClick={undo} disabled={!history.past.length}><Undo2 size={17}/></button>
         <button className="icon-button" title="Redo" onClick={redo} disabled={!history.future.length}><Redo2 size={17}/></button><span className="top-divider"/>
         <button className="subtle-button" onClick={()=>setObjectPanelOpen(true)}><Plus size={15}/> Generate object</button>
+        <button className="subtle-button ai-open-button" onClick={()=>setAiOpen(v=>!v)}><Sparkles size={15}/> AI Assistant</button>
         <button className="subtle-button" onClick={()=>setReconstructionOpen(true)}><Images size={15}/> Reconstruct</button>
         <button className="subtle-button" onClick={returnHome}><HouseGlyph/> Home</button>
         <input ref={projectInput} type="file" accept=".roomcraft,.json,application/json" hidden onChange={openProject}/>
@@ -660,30 +893,20 @@ export default function App() {
           </div>
           <div className="panel-separator"/>
           <div className="panel-heading layer-heading"><span>SCENE OBJECTS</span><span className="count-pill">{parts.length}</span></div>
-          <div className="object-list" onDragOver={e=>{if(e.dataTransfer.types.includes('text/roomcraft-part'))e.preventDefault()}} onDrop={e=>{
-            e.preventDefault()
-            const id=Number(e.dataTransfer.getData('text/roomcraft-part'))
-            if(!parts.some(v=>v.id===id))return
-            commit(parts.map(v=>v.id===id?{...v,groupId:undefined,groupName:undefined}:v))
-            setSelectedGroup(null);setSelectedId(id)
-          }}>{parts.map((p,index)=>{
-            const row=(item:Part)=><div key={item.id} draggable onDragStart={e=>{e.dataTransfer.setData('text/roomcraft-part',String(item.id));e.dataTransfer.effectAllowed='move'}} className={'object-row-wrap '+(selectedId===item.id&&!selectedGroup?'active':'')}><button className="object-row" onClick={()=>{setSelectedGroup(null);setSelectedId(item.id);setMode('select')}}><span className="object-icon"><Box size={15}/></span><span className="object-name">{item.name}</span><span className="object-type">{item.type}</span></button></div>
-            if(!p.groupId)return row(p)
-            if(parts.findIndex(v=>v.groupId===p.groupId)!==index)return null
-            const members=parts.filter(v=>v.groupId===p.groupId), gid=p.groupId
-            const collapsed=collapsedGroups.includes(gid)
-            return <div key={gid} onDragOver={e=>{if(e.dataTransfer.types.includes('text/roomcraft-part'))e.preventDefault()}} onDrop={e=>{
-              e.preventDefault();e.stopPropagation()
-              const id=Number(e.dataTransfer.getData('text/roomcraft-part'))
-              if(!parts.some(v=>v.id===id))return
-              commit(parts.map(v=>v.id===id?{...v,groupId:gid,groupName:p.groupName}:v))
-              setSelectedGroup(null);setSelectedId(id)
-            }}><div className={'object-row-wrap '+(selectedGroup===gid?'active':'')} style={{display:'flex'}}>
-              <button className="tiny-icon" title="Expand or collapse" onClick={()=>setCollapsedGroups(old=>collapsed?old.filter(v=>v!==gid):[...old,gid])}>{collapsed?'▸':'▾'}</button>
-              <button className="object-row" onClick={()=>{setSelectedId(p.id);setSelectedGroup(gid);setMode('translate')}}><span className="object-icon"><FolderOpen size={15}/></span><span className="object-name">{p.groupName||'Generated object'}</span><span className="object-type">{members.length}</span></button>
-            </div>{!collapsed&&<div style={{paddingLeft:18}}>{members.map(row)}</div>}</div>
-          })}
-            {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}</div>
+          <div className="folder-actions"><button className="folder-create-button" onClick={createFolder} disabled={!selected}><FolderOpen size={14}/> Group selected</button></div>
+          <div className="object-list" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); dropToRoot() }}>
+            {[...new Set(parts.map(part => part.folder).filter((folder): folder is string => Boolean(folder)))].map(folder => {
+              const members = parts.filter(part => part.folder === folder)
+              const collapsed = collapsedFolders.includes(folder)
+              return <div className="object-folder" key={folder}>
+                <button className="object-folder-heading" onClick={() => setCollapsedFolders(current => collapsed ? current.filter(value => value !== folder) : [...current, folder])} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropIntoFolder(folder) }}><FolderOpen size={14}/><b>{folder}</b><span>{members.length}</span><span>{collapsed ? '▸' : '▾'}</span></button>
+                {!collapsed && members.map(p => <div key={p.id} draggable onDragStart={event => { draggedPartIds.current = selectedIds.includes(p.id) ? [...selectedIds] : [p.id]; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartIds.current = [] }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, folder, event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+              </div>
+            })}
+            {parts.filter(part => !part.folder).map(p => <div key={p.id} draggable onDragStart={event => { draggedPartIds.current = selectedIds.includes(p.id) ? [...selectedIds] : [p.id]; event.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { draggedPartIds.current = [] }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const bounds = event.currentTarget.getBoundingClientRect(); reorderPart(p.id, '', event.clientY > bounds.top + bounds.height / 2) }} className={'object-row-wrap '+(selectedIds.includes(p.id)?'active':'')}><button className="object-row" onClick={event=>{selectFromList(p.id,event);setMode('select')}}><span className="object-drag-grip">⠿</span><span className="object-icon">{p.type==='box'?<Box size={15}/>:p.type==='sphere'?<CircleHelp size={15}/>:p.type==='cylinder'?<Cylinder size={15}/>:<Shapes size={15}/>}</span><span className="object-name">{p.name}</span><span className="object-type">{p.type==='model'?'3D':p.type}</span></button></div>)}
+            {!parts.length&&<p className="empty-note">Your scene is empty. Add an object to begin.</p>}
+            {parts.length>0&&<div className="object-drop-root" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); dropToRoot() }}>Drop here to move out of a folder</div>}
+          </div>
           <div className="left-footer"><Layers3 size={15}/> Scene hierarchy <span className="footer-spacer"/><span>{parts.length} items</span></div>
         </> : leftTab==='photos' ? <>
           <div className="studio-section photos-section">
@@ -725,14 +948,14 @@ export default function App() {
             <button className="icon-button" title="Focus selected" onClick={focusSelected}><Eye size={16}/></button><button className="icon-button" title="Delete selected" onClick={removeSelected} disabled={!selected}><Trash2 size={15}/></button>
           </div>
         </div>
-        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} onSelect={id=>{setSelectedGroup(null);setSelectedId(id)}} onTransform={transformPart} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
+        <div className="canvas-wrap"><Scene parts={parts} selectedId={selectedId} mode={mode} snap={snap} transformSpace={transformSpace} room={room} selectedIds={selectedIds} onSelect={selectFromScene} onTransform={transformPart} onTransformMany={transformMany} onStart={startTransform} onEnd={endTransform} controlsRef={controlsRef}/></div>
         <div className="view-cube"><span>ROOM</span><span className="cube-center">3D</span><span>{room.width} × {room.depth}</span></div>
-        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> Wheel: zoom <span>·</span> F: focus <span>·</span> Esc: select</div>
+        <div className="viewport-hint"><MousePointer2 size={13}/> {mode==='select'?'LMB: select · MMB: orbit · Shift+MMB: pan':mode==='translate'?'G: move · drag gizmo · MMB: orbit':mode==='rotate'?'R: rotate · 5° snap · MMB: orbit':'S: scale · 1% snap · MMB: orbit'} <span>·</span> Ctrl/Shift+click: multi-select <span>·</span> Ctrl+C/V: copy/paste <span>·</span> Delete: remove</div>
         <div className="coordinate-readout">WORLD <b>X 0</b><b>Y 0</b><b>Z 0</b></div>
       </section>
       <aside className="right-panel studio-right">
-        <div className="inspector-header"><div><span className="eyebrow">PROPERTIES</span><h2>{selectedGroup ? (selected?.groupName||'Object group') : selected?selected.name:'Scene settings'}</h2></div>{selected&&<div className="inspector-actions"><button className="tiny-icon" onClick={duplicateSelected} title="Duplicate"><Copy size={15}/></button><button className="tiny-icon danger" onClick={removeSelected} title="Delete"><X size={16}/></button></div>}</div>
-        {selectedGroup && selected ? <div className="inspector-content"><p>Group selected. Use transform tools to move, rotate or scale all parts. Select a child to edit it individually.</p><button className="wide-action" onClick={duplicateSelected}>Duplicate group</button></div> : selected ? <div className="inspector-content">
+        <div className="inspector-header"><div><span className="eyebrow">PROPERTIES</span><h2>{selected?selected.name:'Scene settings'}</h2></div>{selected&&<div className="inspector-actions"><button className="tiny-icon" onClick={duplicateSelected} title="Duplicate"><Copy size={15}/></button><button className="tiny-icon danger" onClick={removeSelected} title="Delete"><X size={16}/></button></div>}</div>
+        {selected ? <div className="inspector-content">
           <div className="property-section"><div className="property-title"><span>IDENTITY</span></div><label className="name-field"><span>Name</span><input value={selected.name} onChange={e=>commit(parts.map(p=>p.id===selected.id?{...p,name:e.target.value}:p))}/></label><div className="meta-row"><span>Type</span><b>{selected.type==='model'?selected.fileName:selected.type}</b></div></div>
           <div className="property-section"><div className="property-title"><span>DIMENSIONS</span><span className="unit-toggle"><button className={unit==='mm'?'chosen':''} onClick={()=>setUnit('mm')}>mm</button><button className={unit==='cm'?'chosen':''} onClick={()=>setUnit('cm')}>cm</button></span></div>
             {(['Width','Height','Depth'] as const).map((label,axis)=><label className="field-row" key={label}><span>{label}</span><DraftNumberInput className="number-field" min={0.1} step={unit==='mm'?1:0.1} value={display(selected.size[axis])} suffix={unit} onCommit={value=>updateDimension(axis,value)}/></label>)}
@@ -749,6 +972,20 @@ export default function App() {
         <div className="inspector-bottom"><Settings2 size={15}/> Object properties</div>
       </aside>
     </div>
+    {aiOpen && <aside className="ai-chat-panel">
+      <header className="ai-chat-header"><div className="ai-chat-title-icon"><Sparkles size={16}/></div><div><b>ROOMCRAFT AI</b><small>Scene assistant</small></div><button className="ai-chat-close" onClick={()=>setAiOpen(false)} title="Close assistant"><X size={17}/></button></header>
+      <div className="ai-chat-context"><span className="ai-context-dot"/>{parts.length} scene objects <span>·</span> {room.width} × {room.depth} mm room</div>
+      <div className="ai-chat-messages" ref={aiScrollRef}>
+        {aiMessages.map((item,index)=><div className={'ai-message '+item.role} key={index}><div className="ai-message-avatar">{item.role==='assistant'?<Sparkles size={13}/>:<span>Y</span>}</div><div className="ai-message-bubble">{item.content}</div></div>)}
+        {aiLoading&&<div className="ai-message assistant"><div className="ai-message-avatar"><Sparkles size={13}/></div><div className="ai-message-bubble ai-typing">Working with the scene…</div></div>}
+      </div>
+      <div className="ai-chat-suggestions"><button onClick={()=>setAiDraft('Create a wooden chair near the center of the room')}>Create a chair</button><button onClick={()=>setAiDraft('Create a sphere with 300 mm diameter')}>Add a sphere</button></div>
+      <form className="ai-chat-compose" onSubmit={event=>{event.preventDefault();void sendAiMessage()}}>
+        <textarea value={aiDraft} onChange={event=>setAiDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void sendAiMessage()}}} placeholder="Describe what to create or change…" rows={2} disabled={aiLoading}/>
+        <button type="submit" disabled={!aiDraft.trim()||aiLoading} title="Send message"><Send size={16}/></button>
+      </form>
+      <div className="ai-chat-footnote">AI-generated changes are editable and can be undone with Ctrl+Z.</div>
+    </aside>}
     <footer className="statusbar"><span><span className="status-dot"/> Ready</span><span>Units: {unit==='mm'?'Millimeters':'Centimeters'}</span><span>Objects: {parts.length}</span><span className="status-spacer"/><span>ROOMCRAFT Studio 0.4.0</span></footer>
     {objectPanelOpen && <ObjectPanel onClose={()=>setObjectPanelOpen(false)} onAdd={addGenerated}/>}
     {reconstructionOpen && <ReconstructionPanel onClose={()=>setReconstructionOpen(false)} onCreate={applyReconstructionDraft}/>}
