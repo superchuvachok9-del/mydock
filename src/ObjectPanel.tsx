@@ -81,6 +81,9 @@ export default function ObjectPanel({onClose,onAdd}:Props){
       .finally(()=>{if(active)setModelsLoading(false)})
     return ()=>{active=false}
   },[])
+  useEffect(()=>{
+    if(image&&model!=='auto'&&models.length&&!models.some(item=>item.id===model&&item.modalities.includes('image'))) setModel('auto')
+  },[image,model,models])
   const fileRef=useRef<HTMLInputElement>(null)
   const abort=useRef<AbortController|null>(null)
   const close=()=>{abort.current?.abort();onClose()}
