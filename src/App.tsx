@@ -462,8 +462,9 @@ export default function App() {
     setAiDraft('')
     setAiLoading(true)
     try {
+      const apiKey = (() => { try { return localStorage.getItem('roomcraft.openrouter.apiKey')?.trim() || '' } catch { return '' } })()
       const response = await fetch('/api/assistant/command', {
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:{'Content-Type':'application/json',...(apiKey?{'x-openrouter-key':apiKey}:{})},
         body:JSON.stringify({ message:prompt, history:historyForRequest, selectedId, room, objects:parts.map(({id,name,type,size,position,rotation,color})=>({id,name,type,size,position,rotation,color})) })
       })
       const payload = await response.json().catch(()=>({}))
