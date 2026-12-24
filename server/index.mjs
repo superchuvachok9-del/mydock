@@ -1,6 +1,6 @@
+import objectRoute from './objectRoute.mjs'
 import 'dotenv/config'
 import express from 'express'
-import objectRoute from './objectRoute.mjs'
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -9,7 +9,6 @@ const model = process.env.OPENROUTER_MODEL || 'google/gemma-4-26b-a4b-it:free'
 
 app.disable('x-powered-by')
 app.use(express.json({ limit: '8mb' }))
-
 app.use('/api', objectRoute)
 
 const recentRequests = new Map()
@@ -226,6 +225,112 @@ app.post('/api/reconstruct', async (req, res) => {
   res.json({ analysis, model, photosAnalyzed: observations.length, photoObservations: observations.map(item => ({ photo: item.photo, objectsObserved: Array.isArray(item.objects) ? item.objects.length : 0 })) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown reconstruction error.'
+    res.status(502).json({ error: message.slice(0, 500) })
+  }
+})
+
+
+const assistantRequests = new Map()
+app.post('/api/assistant/command', async (req, res) => {
+  if (!apiKey) return res.status(503).json({ error: 'OpenRouter API key is not configured. Add it to .env and restart ROOMCRAFT.' })
+  const now = Date.now()
+  const key = req.ip || 'local'
+  const previous = (assistantRequests.get(key) || []).filter(time => now - time < 60_000)
+  if (previous.length >= 12) return res.status(429).json({ error: 'Too many AI requests. Please wait a minute.' })
+  previous.push(now); assistantRequests.set(key, previous)
+
+  const { message, room, objects, history, selectedId } = req.body || {}
+  if (typeof message !== 'string' || !message.trim() || message.length > 2000) return res.status(400).json({ error: 'Enter a command up to 2000 characters.' })
+  if (!room || !['width','depth','height'].every(k => Number.isFinite(Number(room[k])) && Number(room[k]) >= 500)) return res.status(400).json({ error: 'Room dimensions are invalid.' })
+  if (!Array.isArray(objects) || objects.length > 250) return res.status(400).json({ error: 'Scene data is invalid.' })
+
+  const dimensions = { width: Math.min(30000, Number(room.width)), depth: Math.min(30000, Number(room.depth)), height: Math.min(6000, Number(room.height)) }
+  const scene = objects.slice(0, 250).map(o => ({
+    id: Number(o.id), name: String(o.name || '').slice(0, 80), type: o.type,
+    size: Array.isArray(o.size) ? o.size.slice(0,3).map(Number) : [],
+    position: Array.isArray(o.position) ? o.position.slice(0,3).map(Number) : [],
+    rotation: Array.isArray(o.rotation) ? o.rotation.slice(0,3).map(Number) : [],
+    selected: Number(o.id) === Number(selectedId),
+  }))
+  const systemPrompt = `You are ROOMCRAFT, an assistant that edits a real 3D interior scene. You must return ONLY a valid JSON object with this schema:
+{"reply":"short natural-language answer in the user's language","operations":[...]}
+Supported operations:
+1) Create one or more objects: {"action":"create","object":{"name":"Chair seat","type":"box","size":[450,60,450],"position":[0,450,0],"rotation":[0,0,0],"color":"#9b7958"}}
+2) Update an existing object by its exact numeric id: {"action":"update","id":12,"position":[100,0,200],"rotation":[0,1.57,0],"size":[...],"color":"#hex"}
+3) Delete an existing object: {"action":"delete","id":12}
+All dimensions, positions and sizes are MILLIMETERS. Rotation is RADIANS. World axes: +X is right, -X left; +Z is toward the front/entrance, -Z back; +Y up. Room origin is floor center. A floor-standing object's position Y is its CENTER, usually size[1]/2. Room bounds X +/- ${dimensions.width/2}, Z +/- ${dimensions.depth/2}; floor Y=0, ceiling Y=${dimensions.height}.
+Current room: ${JSON.stringify(dimensions)}
+Current scene objects (selected=true means the currently selected item): ${JSON.stringify(scene)}
+Rules:
+- Understand natural language in Russian or English.
+- Understand that furniture is a CONSTRUCTION, not one primitive. For a wardrobe create a complete editable assembly: left/right side panels, top, bottom, back panel when appropriate, internal vertical partitions, shelves, hanging rail and doors/drawers only when requested or clearly implied. For a desk/table create a top and separate legs/supports; for a chair create seat, backrest and legs; for a bed create frame, headboard and mattress as separate parts.
+- Create every physical component as its own create operation using only box, cylinder or sphere. Use up to 40 components for one complex furniture item and up to 80 operations total. Do not output a single oversized box as a substitute for detailed furniture.
+- Use real-world plausible dimensions in millimeters. Default board thickness is 18 mm for ordinary cabinet furniture, 16 mm for thin backs, and 25–30 mm for substantial tops unless the user specifies otherwise. Keep all components aligned, connected and non-intersecting except where a real join/overlap is required.
+- Give every part a precise, human-readable name that includes the furniture name and component, e.g. "Wardrobe — left side", "Wardrobe — middle partition", "Wardrobe — shelf 1". Keep all parts of one piece of furniture together spatially. Use consistent colors across related components.
+- For wardrobes/cabinets, calculate internal clear dimensions after subtracting side panels and partitions. Shelves must fit between inner side faces; vertical partitions must sit between top and bottom panels; rails must be inside the compartment and oriented along its width. Place the back panel at the rear face. Doors are separate parts at the front face.
+- When the user asks to add, remove or move a part of existing furniture, inspect the current scene list and identify the exact target by its name and spatial cluster. Preserve all unrelated parts. For "add a divider/partition/shelf/drawer to [furniture]", create only the requested new components and place them inside that furniture's existing dimensions; do not rebuild or duplicate the whole furniture. For changing a compartment, update only the affected existing component IDs and create/delete only what is needed.
+- You may update existing objects by exact numeric ID. Never invent IDs. Use the current scene data to calculate dimensions and positions. If multiple similar furniture items make the target ambiguous, ask a short question and return no operations.
+- Respect explicit dimensions and units. Convert cm to mm and m to mm. If dimensions are omitted for a new furniture item, use sensible furniture defaults and state the assumed overall dimensions in the reply.
+- If the user specifies coordinates, obey them. For relative placement, calculate from the referenced object's position and size. If the reference is missing or ambiguous, ask a short question and make NO changes.
+- Avoid collisions with unrelated objects and keep parts within room bounds. Furniture components may touch or overlap slightly at joints, but should not float apart. If a request is impossible or ambiguous, ask a clarification and return an empty operations array.
+- Never claim that an action was completed unless the corresponding operations are returned. Limit output to 80 total operations. Return valid JSON only, no markdown.`
+  try {
+    const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'ROOMCRAFT AI Assistant' },
+      body: JSON.stringify({
+        model, temperature: 0.12, max_tokens: 6000,
+        reasoning: { max_tokens: 256, exclude: true },
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...(Array.isArray(history) ? history.slice(-8).filter(item => ['user','assistant'].includes(item?.role) && typeof item?.content === 'string').map(item => ({ role:item.role, content:item.content.slice(0,2000) })) : []),
+          { role: 'user', content: message.trim() },
+        ],
+      }),
+      signal: AbortSignal.timeout(90000),
+    })
+    const payload = await upstream.json().catch(() => ({}))
+    if (!upstream.ok) throw new Error(String(payload?.error?.message || ('OpenRouter returned HTTP ' + upstream.status)).slice(0, 350))
+    const content = payload?.choices?.[0]?.message?.content
+    const parsed = extractJson(content)
+    if (!parsed || typeof parsed.reply !== 'string' || !Array.isArray(parsed.operations)) throw new Error('The AI response has an unexpected structure.')
+    const allowedIds = new Set(scene.map(o => o.id).filter(Number.isInteger))
+    const clamp = (n, min, max, fallback) => Number.isFinite(Number(n)) ? Math.min(max, Math.max(min, Number(n))) : fallback
+    const operations = parsed.operations.slice(0, 80).flatMap(op => {
+      if (op?.action === 'create' && op.object && ['box','sphere','cylinder'].includes(op.object.type)) {
+        const item = op.object
+        const size = Array.isArray(item.size) ? [
+          clamp(item.size[0], 10, dimensions.width, Math.min(300, dimensions.width)),
+          clamp(item.size[1], 10, dimensions.height, Math.min(300, dimensions.height)),
+          clamp(item.size[2], 10, dimensions.depth, Math.min(300, dimensions.depth)),
+        ] : [300,300,300]
+        const position = Array.isArray(item.position) ? [0,1,2].map(i => clamp(item.position[i], i===1 ? size[1]/2 : i===0 ? -dimensions.width/2+size[0]/2 : -dimensions.depth/2+size[2]/2, i===1 ? dimensions.height-size[1]/2 : i===0 ? dimensions.width/2-size[0]/2 : dimensions.depth/2-size[2]/2, i===1 ? size[1]/2 : 0)) : [0,size[1]/2,0]
+        const rotation = Array.isArray(item.rotation) ? [0,1,2].map(i => clamp(item.rotation[i], -Math.PI*4, Math.PI*4, 0)) : [0,0,0]
+        return [{ action:'create', object:{ name: typeof item.name==='string' ? item.name.slice(0,80) : 'AI object', type:item.type, size, position, rotation, color:typeof item.color==='string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#b99a78' } }]
+      }
+      if (op?.action === 'update' && allowedIds.has(Number(op.id))) {
+        const current = scene.find(item => item.id === Number(op.id))
+        const clean = { action:'update', id:Number(op.id) }
+        const requestedSize = Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10)
+          ? [clamp(op.size[0],10,dimensions.width,current?.size[0]||300),clamp(op.size[1],10,dimensions.height,current?.size[1]||300),clamp(op.size[2],10,dimensions.depth,current?.size[2]||300)]
+          : current?.size || [300,300,300]
+        if (Array.isArray(op.position) && op.position.length===3 && op.position.every(Number.isFinite)) clean.position = [
+          clamp(op.position[0],-dimensions.width/2+requestedSize[0]/2,dimensions.width/2-requestedSize[0]/2,current?.position[0]||0),
+          clamp(op.position[1],requestedSize[1]/2,dimensions.height-requestedSize[1]/2,current?.position[1]||requestedSize[1]/2),
+          clamp(op.position[2],-dimensions.depth/2+requestedSize[2]/2,dimensions.depth/2-requestedSize[2]/2,current?.position[2]||0),
+        ]
+        if (Array.isArray(op.rotation) && op.rotation.length===3 && op.rotation.every(Number.isFinite)) clean.rotation = op.rotation.map(n=>clamp(n,-Math.PI*4,Math.PI*4,0))
+        if (Array.isArray(op.size) && op.size.length===3 && op.size.every(n=>Number.isFinite(n)&&n>=10)) clean.size = requestedSize
+        if (typeof op.color==='string' && /^#[0-9a-f]{6}$/i.test(op.color)) clean.color = op.color
+        return Object.keys(clean).length>2 ? [clean] : []
+      }
+      if (op?.action === 'delete' && allowedIds.has(Number(op.id))) return [{ action:'delete', id:Number(op.id) }]
+      return []
+    })
+    res.json({ reply: parsed.reply.slice(0, 1200), operations, model })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown AI assistant error.'
     res.status(502).json({ error: message.slice(0, 500) })
   }
 })
