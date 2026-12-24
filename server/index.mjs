@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import express from 'express'
+import objectRoute from './objectRoute.mjs'
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -8,6 +9,8 @@ const model = process.env.OPENROUTER_MODEL || 'google/gemma-4-26b-a4b-it:free'
 
 app.disable('x-powered-by')
 app.use(express.json({ limit: '8mb' }))
+
+app.use('/api', objectRoute)
 
 const recentRequests = new Map()
 app.use('/api/reconstruct', (req, res, next) => {
