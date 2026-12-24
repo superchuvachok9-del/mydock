@@ -1,4 +1,4 @@
-import { useState, useRef, type PointerEvent } from 'react'
+import { useState, useRef, useEffect, type PointerEvent } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { buildObject, normalize, type Spec } from './objectGenerator'
@@ -17,6 +17,7 @@ async function readImage(file:File):Promise<string>{
   return canvas.toDataURL('image/jpeg',0.82)
 }
 type Point = {x:number;y:number}
+type OpenRouterModel = {id:string;name:string;contextLength:number|null;modalities:string[]}
 function Crop({image,onCrop}:{image:string;onCrop:(value:string)=>void}){
   const [start,setStart]=useState<Point|null>(null)
   const [end,setEnd]=useState<Point|null>(null)
@@ -65,6 +66,21 @@ export default function ObjectPanel({onClose,onAdd}:Props){
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [usage,setUsage]=useState('')
+  const [models,setModels]=useState<OpenRouterModel[]>([])
+  const [model,setModel]=useState('auto')
+  const [modelsLoading,setModelsLoading]=useState(false)
+  const [modelsError,setModelsError]=useState('')
+  useEffect(()=>{
+    let active=true
+    setModelsLoading(true)
+    fetch('/api/models').then(async response=>{
+      const data=await response.json()
+      if(!response.ok)throw new Error(data.error||'Could not load models.')
+      if(active)setModels(Array.isArray(data.models)?data.models:[])
+    }).catch(error=>{if(active)setModelsError(error instanceof Error?error.message:'Could not load models.')})
+      .finally(()=>{if(active)setModelsLoading(false)})
+    return ()=>{active=false}
+  },[])
   const fileRef=useRef<HTMLInputElement>(null)
   const abort=useRef<AbortController|null>(null)
   const close=()=>{abort.current?.abort();onClose()}
@@ -86,14 +102,14 @@ export default function ObjectPanel({onClose,onAdd}:Props){
       let raw=force?undefined:cache.get(key)
       if(!raw){
         const controller=new AbortController();abort.current=controller
-        const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined}),signal:controller.signal})
+        const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined,model:model==='auto'?undefined:model}),signal:controller.signal})
         const data=await response.json()
         if(!response.ok)throw new Error(data.error||'Generation failed.')
         raw=data.spec
         if(!raw||typeof raw!=='object')throw new Error('Invalid response.')
         const next=normalize(raw,manual)
         cache.set(key,raw);setSpec(next)
-        setUsage(data.usage?.total_tokens ? 'Tokens: '+data.usage.total_tokens : 'One AI request')
+        setUsage('Model: '+(data.model||model)+' · '+(data.usage?.total_tokens ? 'Tokens: '+data.usage.total_tokens : 'AI request'))
       } else {setSpec(normalize(raw,manual));setUsage('Cached result · no AI request')}
     }catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))setError(e instanceof Error?e.message:'Generation failed.')}
     finally{setBusy(false)}
@@ -103,6 +119,14 @@ export default function ObjectPanel({onClose,onAdd}:Props){
     <div className="op-panel" role="dialog" aria-modal="true" aria-label="Generate object">
       <header><strong>Generate object</strong><button onClick={close}>×</button></header>
       <p>Describe one object. Optional: attach a photo and enter dimensions.</p>
+      <label className="op-model-label">AI model
+        <select value={model} disabled={busy||modelsLoading} onChange={e=>{setModel(e.target.value);setSpec(null);setUsage('')}}>
+          <option value="auto">Automatic (configured model + free fallback)</option>
+          {models.filter(item=>!image||item.modalities.includes('image')).map(item=><option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+        </select>
+      </label>
+      <small>{modelsLoading?'Loading free models from OpenRouter…':modelsError?'Could not load model list: '+modelsError:models.length+' free models available from your API key. '+(image?'Only models supporting images are shown.':'')}</small>
+      <div className="op-row"><button type="button" disabled={modelsLoading||busy} onClick={()=>{setModelsError('');setModelsLoading(true);fetch('/api/models').then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load models.');setModels(Array.isArray(d.models)?d.models:[])}).catch(e=>setModelsError(e instanceof Error?e.message:'Could not load models.')).finally(()=>setModelsLoading(false))}}>Refresh model list</button></div>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={async e=>{
         const file=e.target.files?.[0];if(!file)return
         try{setImage(await readImage(file));setSpec(null);setError('')}catch{setError('Could not read image.')}
