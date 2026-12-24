@@ -1,9 +1,42 @@
 import express from 'express'
 const router = express.Router()
 let lastRequest = 0
+let modelsCache = { at: 0, items: [] }
+
+router.get('/models', async (_req, res) => {
+  const key = process.env.OPENROUTER_API_KEY
+  if (!key) return res.status(503).json({ error: 'OpenRouter is not configured.' })
+  if (Date.now() - modelsCache.at < 5 * 60 * 1000 && modelsCache.items.length) {
+    return res.json({ models: modelsCache.items })
+  }
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/models', {
+      headers: { Authorization: 'Bearer ' + key },
+      signal: AbortSignal.timeout(20000),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) return res.status(502).json({ error: String(payload.error?.message || 'Could not load OpenRouter models.') })
+    const models = (Array.isArray(payload.data) ? payload.data : [])
+      .filter(item => item?.id && (
+        String(item.id).endsWith(':free') ||
+        (Number(item.pricing?.prompt) === 0 && Number(item.pricing?.completion) === 0)
+      ))
+      .map(item => ({
+        id: String(item.id),
+        name: String(item.name || item.id),
+        contextLength: Number(item.context_length) || null,
+        modalities: Array.isArray(item.architecture?.input_modalities) ? item.architecture.input_modalities : [],
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    modelsCache = { at: Date.now(), items: models }
+    res.json({ models })
+  } catch (error) {
+    res.status(502).json({ error: String(error?.message || 'Could not load OpenRouter models.').slice(0, 250) })
+  }
+})
 
 router.post('/object', async (req, res) => {
-  const { prompt, image } = req.body || {}
+  const { prompt, image, model: requestedModel } = req.body || {}
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1500) {
     return res.status(400).json({ error: 'Enter a short object description.' })
   }
@@ -19,8 +52,10 @@ router.post('/object', async (req, res) => {
   const preferredModel = (image ? process.env.OPENROUTER_VISION_MODEL : process.env.OPENROUTER_TEXT_MODEL)
     || process.env.OPENROUTER_MODEL
     || 'google/gemma-4-26b-a4b-it:free'
-  // Try the configured free model first, then OpenRouter's free-model router.
-  const models = [...new Set([preferredModel, 'openrouter/free'])]
+  // An explicitly selected model is used alone, so the result tells the user exactly whether it works.
+  const models = typeof requestedModel === 'string' && requestedModel.trim()
+    ? [requestedModel.trim().slice(0, 180)]
+    : [...new Set([preferredModel, 'openrouter/free'])]
   const system = 'Describe ONE furniture object for a parametric 3D editor. Ignore other objects. Follow user description and photo. Return ONLY compact JSON: {"category":"chair|table|wardrobe|bookcase|nightstand","name":"short name","width":480,"depth":520,"height":880,"color":"#a77b51","style":"standard|child|slatted|solid","shelves":3,"doors":2}. Choose ONE category and ONE style. Dimensions in millimeters, realistic real-world furniture dimensions. If unsupported return {"category":"unsupported"}. No explanation.'
 
   const failures = []
@@ -90,8 +125,8 @@ router.post('/object', async (req, res) => {
   const details = failures.join(' | ').slice(0, 350)
   return res.status(502).json({
     error: timedOut
-      ? 'Free AI models did not respond in time. Try a smaller/clearer photo or retry. ' + details
-      : 'All free AI model attempts failed. ' + details
+      ? 'Selected/free AI model did not respond in time. Try another model or retry. ' + details
+      : 'AI model request failed. ' + details
   })
 })
 
