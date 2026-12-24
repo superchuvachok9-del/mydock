@@ -3,12 +3,11 @@ const router = express.Router()
 let lastRequest = 0
 let modelsCache = { at: 0, items: [] }
 
-router.get('/models', async (_req, res) => {
-  const key = process.env.OPENROUTER_API_KEY
+router.get('/models', async (req, res) => {
+  const suppliedKey = req.get('x-openrouter-key')
+  const key = suppliedKey && suppliedKey.length <= 500 ? suppliedKey.trim() : process.env.OPENROUTER_API_KEY
   if (!key) return res.status(503).json({ error: 'OpenRouter is not configured.' })
-  if (Date.now() - modelsCache.at < 5 * 60 * 1000 && modelsCache.items.length) {
-    return res.json({ models: modelsCache.items })
-  }
+  // Do not share a cached model list between different user API keys.
   try {
     const response = await fetch('https://openrouter.ai/api/v1/models', {
       headers: { Authorization: 'Bearer ' + key },
@@ -44,8 +43,9 @@ router.post('/object', async (req, res) => {
     return res.status(400).json({ error: 'Invalid image.' })
   }
 
-  const key = process.env.OPENROUTER_API_KEY
-  if (!key) return res.status(503).json({ error: 'OpenRouter is not configured.' })
+  const suppliedKey = req.get('x-openrouter-key')
+  const key = suppliedKey && suppliedKey.length <= 500 ? suppliedKey.trim() : process.env.OPENROUTER_API_KEY
+  if (!key) return res.status(503).json({ error: 'Add your OpenRouter API key in the API tab or configure OPENROUTER_API_KEY on the server.' })
   if (Date.now() - lastRequest < 3000) return res.status(429).json({ error: 'Please wait before retrying.' })
   lastRequest = Date.now()
 
