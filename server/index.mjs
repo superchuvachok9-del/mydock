@@ -169,9 +169,14 @@ app.post('/api/reconstruct', async (req, res) => {
     const providerError = payload?.error || choice?.error
     if (providerError) throw new Error('OpenRouter: ' + String(providerError.message || 'Provider error').slice(0, 350))
     const content = choice?.message?.content
-    if (typeof content !== 'string' || !content.trim()) throw new Error('Empty AI response (finish_reason: ' + (choice?.finish_reason || 'unknown') + ').')
+    const textContent = Array.isArray(content)
+      ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\\n')
+      : content
+    if (typeof textContent !== 'string' || !textContent.trim()) {
+      throw new Error('Empty AI response (finish_reason: ' + (choice?.finish_reason || 'unknown') + ', model: ' + (payload?.model || model) + ').')
+    }
     try {
-      return extractJson(content)
+      return extractJson(textContent)
     } catch (parseError) {
       // Some vision providers occasionally return almost-valid JSON. Ask the same
       // model to repair the syntax without changing the observations or inventing data.
