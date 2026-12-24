@@ -660,13 +660,25 @@ export default function App() {
           </div>
           <div className="panel-separator"/>
           <div className="panel-heading layer-heading"><span>SCENE OBJECTS</span><span className="count-pill">{parts.length}</span></div>
-          <div className="object-list">{parts.map((p,index)=>{
-            const row=(item:Part)=><div key={item.id} className={'object-row-wrap '+(selectedId===item.id&&!selectedGroup?'active':'')}><button className="object-row" onClick={()=>{setSelectedGroup(null);setSelectedId(item.id);setMode('select')}}><span className="object-icon"><Box size={15}/></span><span className="object-name">{item.name}</span><span className="object-type">{item.type}</span></button></div>
+          <div className="object-list" onDragOver={e=>{if(e.dataTransfer.types.includes('text/roomcraft-part'))e.preventDefault()}} onDrop={e=>{
+            e.preventDefault()
+            const id=Number(e.dataTransfer.getData('text/roomcraft-part'))
+            if(!parts.some(v=>v.id===id))return
+            commit(parts.map(v=>v.id===id?{...v,groupId:undefined,groupName:undefined}:v))
+            setSelectedGroup(null);setSelectedId(id)
+          }}>{parts.map((p,index)=>{
+            const row=(item:Part)=><div key={item.id} draggable onDragStart={e=>{e.dataTransfer.setData('text/roomcraft-part',String(item.id));e.dataTransfer.effectAllowed='move'}} className={'object-row-wrap '+(selectedId===item.id&&!selectedGroup?'active':'')}><button className="object-row" onClick={()=>{setSelectedGroup(null);setSelectedId(item.id);setMode('select')}}><span className="object-icon"><Box size={15}/></span><span className="object-name">{item.name}</span><span className="object-type">{item.type}</span></button></div>
             if(!p.groupId)return row(p)
             if(parts.findIndex(v=>v.groupId===p.groupId)!==index)return null
             const members=parts.filter(v=>v.groupId===p.groupId), gid=p.groupId
             const collapsed=collapsedGroups.includes(gid)
-            return <div key={gid}><div className={'object-row-wrap '+(selectedGroup===gid?'active':'')} style={{display:'flex'}}>
+            return <div key={gid} onDragOver={e=>{if(e.dataTransfer.types.includes('text/roomcraft-part'))e.preventDefault()}} onDrop={e=>{
+              e.preventDefault();e.stopPropagation()
+              const id=Number(e.dataTransfer.getData('text/roomcraft-part'))
+              if(!parts.some(v=>v.id===id))return
+              commit(parts.map(v=>v.id===id?{...v,groupId:gid,groupName:p.groupName}:v))
+              setSelectedGroup(null);setSelectedId(id)
+            }}><div className={'object-row-wrap '+(selectedGroup===gid?'active':'')} style={{display:'flex'}}>
               <button className="tiny-icon" title="Expand or collapse" onClick={()=>setCollapsedGroups(old=>collapsed?old.filter(v=>v!==gid):[...old,gid])}>{collapsed?'▸':'▾'}</button>
               <button className="object-row" onClick={()=>{setSelectedId(p.id);setSelectedGroup(gid);setMode('translate')}}><span className="object-icon"><FolderOpen size={15}/></span><span className="object-name">{p.groupName||'Generated object'}</span><span className="object-type">{members.length}</span></button>
             </div>{!collapsed&&<div style={{paddingLeft:18}}>{members.map(row)}</div>}</div>
