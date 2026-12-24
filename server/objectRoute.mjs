@@ -3,9 +3,37 @@ const router = express.Router()
 let lastRequest = 0
 let modelsCache = { at: 0, items: [] }
 
-router.get('/models', async (req, res) => {
+function getRequestKey(req) {
   const suppliedKey = req.get('x-openrouter-key')
-  const key = suppliedKey && suppliedKey.length <= 500 ? suppliedKey.trim() : process.env.OPENROUTER_API_KEY
+  if (typeof suppliedKey === 'string' && suppliedKey.trim()) {
+    if (suppliedKey.trim().length > 500) return { error: 'API key is too long.' }
+    return { key: suppliedKey.trim(), source: 'browser' }
+  }
+  return { key: process.env.OPENROUTER_API_KEY, source: 'server' }
+}
+
+router.get('/key-check', async (req, res) => {
+  const resolved = getRequestKey(req)
+  if (resolved.error) return res.status(400).json({ error: resolved.error })
+  if (!resolved.key) return res.status(503).json({ error: 'No OpenRouter API key found. Paste your key or configure OPENROUTER_API_KEY on the server.' })
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/key', {
+      headers: { Authorization: 'Bearer ' + resolved.key },
+      signal: AbortSignal.timeout(15000),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) return res.status(response.status === 401 ? 401 : 502).json({ error: String(payload.error?.message || 'OpenRouter rejected the API key.') })
+    const info = payload.data || {}
+    return res.json({ ok: true, source: resolved.source, label: info.label || null, limit: info.limit ?? null, usage: info.usage ?? null })
+  } catch (error) {
+    return res.status(502).json({ error: String(error?.message || 'Could not reach OpenRouter.').slice(0, 250) })
+  }
+})
+
+router.get('/models', async (req, res) => {
+  const resolved = getRequestKey(req)
+  if (resolved.error) return res.status(400).json({ error: resolved.error })
+  const key = resolved.key
   if (!key) return res.status(503).json({ error: 'OpenRouter is not configured.' })
   // Do not share a cached model list between different user API keys.
   try {
@@ -43,8 +71,9 @@ router.post('/object', async (req, res) => {
     return res.status(400).json({ error: 'Invalid image.' })
   }
 
-  const suppliedKey = req.get('x-openrouter-key')
-  const key = suppliedKey && suppliedKey.length <= 500 ? suppliedKey.trim() : process.env.OPENROUTER_API_KEY
+  const resolved = getRequestKey(req)
+  if (resolved.error) return res.status(400).json({ error: resolved.error })
+  const key = resolved.key
   if (!key) return res.status(503).json({ error: 'Add your OpenRouter API key in the API tab or configure OPENROUTER_API_KEY on the server.' })
   if (Date.now() - lastRequest < 3000) return res.status(429).json({ error: 'Please wait before retrying.' })
   lastRequest = Date.now()
@@ -87,9 +116,12 @@ router.post('/object', async (req, res) => {
         continue
       }
 
-      const raw = payload.choices?.[0]?.message?.content
+      const message = payload.choices?.[0]?.message
+      const raw = Array.isArray(message?.content)
+        ? message.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\\n')
+        : message?.content
       if (typeof raw !== 'string' || !raw.trim()) {
-        failures.push(model + ': empty AI response')
+        failures.push(model + ': empty AI response (finish_reason: ' + (payload.choices?.[0]?.finish_reason || 'unknown') + ')')
         continue
       }
 
