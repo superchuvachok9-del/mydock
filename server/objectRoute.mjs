@@ -110,9 +110,31 @@ router.post('/object', async (req, res) => {
       })
 
       const payload = await response.json().catch(() => ({}))
-      if (!response.ok || payload.error) {
-        const message = String(payload.error?.message || 'OpenRouter error ' + response.status).slice(0, 180)
-        failures.push(model + ': ' + message)
+      const upstreamError = payload?.error || payload?.choices?.[0]?.error
+      if (!response.ok || upstreamError) {
+        const metadata = upstreamError?.metadata && typeof upstreamError.metadata === 'object'
+          ? upstreamError.metadata
+          : {}
+        const message = String(upstreamError?.message || 'OpenRouter error ' + response.status).slice(0, 180)
+        const provider = metadata.provider_name || metadata.provider
+        const errorType = metadata.error_type || metadata.type
+        const rawDetail = typeof metadata.raw === 'string'
+          ? metadata.raw
+          : typeof metadata.raw?.message === 'string'
+            ? metadata.raw.message
+            : typeof metadata.raw?.error === 'string'
+              ? metadata.raw.error
+              : ''
+        const retryAfter = response.headers.get('retry-after')
+        const detail = [
+          message,
+          provider ? 'provider: ' + String(provider).slice(0, 80) : '',
+          errorType ? 'type: ' + String(errorType).slice(0, 80) : '',
+          rawDetail ? 'details: ' + rawDetail.replace(/[\\r\\n]+/g, ' ').slice(0, 240) : '',
+          retryAfter ? 'retry after: ' + retryAfter + 's' : '',
+          payload?.id ? 'request: ' + String(payload.id).slice(0, 80) : '',
+        ].filter(Boolean).join(' · ')
+        failures.push(model + ': ' + detail)
         continue
       }
 
