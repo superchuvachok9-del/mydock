@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, type PointerEvent } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { buildObject, normalize, type Spec } from './objectGenerator'
@@ -15,6 +15,36 @@ async function readImage(file:File):Promise<string>{
   if(!ctx){bitmap.close();throw new Error('Image processing unavailable.')}
   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close()
   return canvas.toDataURL('image/jpeg',0.82)
+}
+type Point = {x:number;y:number}
+function Crop({image,onCrop}:{image:string;onCrop:(value:string)=>void}){
+  const [start,setStart]=useState<Point|null>(null)
+  const [end,setEnd]=useState<Point|null>(null)
+  const img=useRef<HTMLImageElement>(null)
+  const point=(e:PointerEvent<HTMLDivElement>):Point=>{
+    const rect=e.currentTarget.getBoundingClientRect()
+    return {x:Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height))}
+  }
+  const crop=()=>{
+    if(!start||!end||!img.current)return
+    const x=Math.min(start.x,end.x),y=Math.min(start.y,end.y),w=Math.abs(start.x-end.x),h=Math.abs(start.y-end.y)
+    if(w<0.03||h<0.03)return
+    const source=img.current, canvas=document.createElement('canvas')
+    canvas.width=Math.max(1,Math.round(source.naturalWidth*w));canvas.height=Math.max(1,Math.round(source.naturalHeight*h))
+    const ctx=canvas.getContext('2d');if(!ctx)return
+    ctx.drawImage(source,source.naturalWidth*x,source.naturalHeight*y,source.naturalWidth*w,source.naturalHeight*h,0,0,canvas.width,canvas.height)
+    onCrop(canvas.toDataURL('image/jpeg',0.85));setStart(null);setEnd(null)
+  }
+  return <div>
+    <div style={{position:'relative',width:'fit-content',maxWidth:'100%',margin:'auto',touchAction:'none',cursor:'crosshair'}}
+      onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);const p=point(e);setStart(p);setEnd(p)}}
+      onPointerMove={e=>{if(e.buttons===1&&start)setEnd(point(e))}}
+      onPointerUp={e=>{if(start)setEnd(point(e))}}>
+      <img ref={img} className="op-photo" src={image} alt="Reference" draggable={false} style={{display:'block',pointerEvents:'none'}}/>
+      {start&&end&&<div style={{position:'absolute',pointerEvents:'none',border:'2px solid #65aaff',background:'#65aaff22',left:Math.min(start.x,end.x)*100+'%',top:Math.min(start.y,end.y)*100+'%',width:Math.abs(start.x-end.x)*100+'%',height:Math.abs(start.y-end.y)*100+'%'}}/>}
+    </div>
+    <div className="op-row"><small>Drag to select an area</small><button disabled={!start||!end} onClick={crop}>Use selection</button></div>
+  </div>
 }
 function Preview({spec}:{spec:Spec}){
   const parts=buildObject(spec,1,'preview')
@@ -79,7 +109,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
         e.target.value=''
       }}/>
       <div className="op-row"><button disabled={busy} onClick={()=>fileRef.current?.click()}>{image?'Change photo':'Attach photo'}</button>{image&&<button disabled={busy} onClick={()=>{setImage('');setSpec(null)}}>Remove</button>}</div>
-      {image&&<img className="op-photo" src={image} alt="Reference"/>}
+      {image&&<Crop key={image} image={image} onCrop={value=>{setImage(value);setSpec(null)}}/>}
       <textarea disabled={busy} value={prompt} maxLength={1500} placeholder="Only the wooden chair to the right of the table..." onChange={e=>{setPrompt(e.target.value);setSpec(null)}}/>
       <small>Optional dimensions · cm (empty = auto)</small>
       <div className="op-row">{(['width','depth','height'] as const).map(k=><label key={k}>{k}<input type="number" min="5" max="1000" step="any" disabled={busy} value={dims[k]} placeholder="Auto" onChange={e=>{setDims({...dims,[k]:e.target.value});setSpec(null)}}/></label>)}</div>
