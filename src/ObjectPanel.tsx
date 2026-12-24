@@ -70,17 +70,20 @@ export default function ObjectPanel({onClose,onAdd}:Props){
   const [model,setModel]=useState('auto')
   const [modelsLoading,setModelsLoading]=useState(false)
   const [modelsError,setModelsError]=useState('')
-  useEffect(()=>{
-    let active=true
-    setModelsLoading(true)
-    fetch('/api/models').then(async response=>{
+  const [activeTab,setActiveTab]=useState<'generate'|'api'>('generate')
+  const [apiKey,setApiKey]=useState(()=>{try{return localStorage.getItem('roomcraft.openrouter.apiKey')||''}catch{return ''}})
+  const [apiKeySaved,setApiKeySaved]=useState(false)
+  const refreshModels=async()=>{
+    setModelsError('');setModelsLoading(true)
+    try{
+      const response=await fetch('/api/models',{headers:apiKey.trim()?{'x-openrouter-key':apiKey.trim()}:undefined})
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||'Could not load models.')
-      if(active)setModels(Array.isArray(data.models)?data.models:[])
-    }).catch(error=>{if(active)setModelsError(error instanceof Error?error.message:'Could not load models.')})
-      .finally(()=>{if(active)setModelsLoading(false)})
-    return ()=>{active=false}
-  },[])
+      setModels(Array.isArray(data.models)?data.models:[])
+    }catch(error){setModelsError(error instanceof Error?error.message:'Could not load models.')}
+    finally{setModelsLoading(false)}
+  }
+  useEffect(()=>{void refreshModels()},[])
   useEffect(()=>{
     if(image&&model!=='auto'&&models.length&&!models.some(item=>item.id===model&&item.modalities.includes('image'))) setModel('auto')
   },[image,model,models])
@@ -105,7 +108,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
       let raw=force||model!=='auto'?undefined:cache.get(key)
       if(!raw){
         const controller=new AbortController();abort.current=controller
-        const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined,model:model==='auto'?undefined:model}),signal:controller.signal})
+        const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json',...(apiKey.trim()?{'x-openrouter-key':apiKey.trim()}:{})},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined,model:model==='auto'?undefined:model}),signal:controller.signal})
         const data=await response.json()
         if(!response.ok)throw new Error(data.error||'Generation failed.')
         raw=data.spec
@@ -121,6 +124,24 @@ export default function ObjectPanel({onClose,onAdd}:Props){
   return <div className="op-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}>
     <div className="op-panel" role="dialog" aria-modal="true" aria-label="Generate object">
       <header><strong>Generate object</strong><button onClick={close}>×</button></header>
+      <div className="op-tabs">
+        <button type="button" className={activeTab==='generate'?'active':''} onClick={()=>setActiveTab('generate')}>Generate</button>
+        <button type="button" className={activeTab==='api'?'active':''} onClick={()=>setActiveTab('api')}>API settings</button>
+      </div>
+      {activeTab==='api'?<section className="op-api-settings">
+        <strong>OpenRouter API key</strong>
+        <p>Paste your own OpenRouter key. It will be used to load the model list and generate objects instead of the server key.</p>
+        <label>API key
+          <input type="password" autoComplete="off" spellCheck={false} value={apiKey} placeholder="sk-or-v1-…" onChange={e=>{setApiKey(e.target.value);setApiKeySaved(false)}}/>
+        </label>
+        <div className="op-row">
+          <button type="button" disabled={!apiKey.trim()} onClick={()=>{try{localStorage.setItem('roomcraft.openrouter.apiKey',apiKey.trim());setApiKeySaved(true);void refreshModels()}catch{setModelsError('Could not save key in this browser.')}}}>Save key and check</button>
+          <button type="button" onClick={()=>{setApiKey('');try{localStorage.removeItem('roomcraft.openrouter.apiKey')}catch{}setApiKeySaved(false);void refreshModels()}}>Use server key</button>
+        </div>
+        {apiKeySaved&&<small className="op-success">Key saved in this browser. Checking connection and loading models…</small>}
+        {modelsError&&<p role="alert" className="op-error">{modelsError}</p>}
+        <small>The key is saved only in this browser's local storage and sent to your ROOMCRAFT server when you request models or generation. Do not use a shared/public computer.</small>
+      </section>:<>
       <p>Describe one object. Optional: attach a photo and enter dimensions.</p>
       <label className="op-model-label">AI model
         <select value={model} disabled={busy||modelsLoading} onChange={e=>{setModel(e.target.value);setSpec(null);setUsage('')}}>
@@ -129,7 +150,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
         </select>
       </label>
       <small>{modelsLoading?'Loading free models from OpenRouter…':modelsError?'Could not load model list: '+modelsError:models.length+' free models available from your API key. '+(image?'Only models supporting images are shown.':'')}</small>
-      <div className="op-row"><button type="button" disabled={modelsLoading||busy} onClick={()=>{setModelsError('');setModelsLoading(true);fetch('/api/models').then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load models.');setModels(Array.isArray(d.models)?d.models:[])}).catch(e=>setModelsError(e instanceof Error?e.message:'Could not load models.')).finally(()=>setModelsLoading(false))}}>Refresh model list</button></div>
+      <div className="op-row"><button type="button" disabled={modelsLoading||busy} onClick={()=>void refreshModels()}>Refresh model list</button></div>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={async e=>{
         const file=e.target.files?.[0];if(!file)return
         try{setImage(await readImage(file));setSpec(null);setError('')}catch{setError('Could not read image.')}
@@ -153,6 +174,7 @@ export default function ObjectPanel({onClose,onAdd}:Props){
           {spec.category==='wardrobe'&&<label>Doors<input type="number" min="1" max="6" value={spec.doors} onChange={e=>local({doors:Math.max(1,Math.min(6,Number(e.target.value)||1))})}/></label>}
         </div>
         <div className="op-row"><button onClick={()=>void generate(true)} disabled={busy}>Regenerate (AI)</button><button onClick={()=>onAdd(spec)}>Add to scene</button></div>
+      </>}
       </>}
     </div>
   </div>
