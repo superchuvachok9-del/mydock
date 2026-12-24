@@ -71,9 +71,10 @@ export default function ReconstructionPanel({ onClose, onCreate }: Props) {
     setBusy(true)
     setError('')
     try {
+      const apiKey = (() => { try { return localStorage.getItem('roomcraft.openrouter.apiKey')?.trim() || '' } catch { return '' } })()
       const response = await fetch('/api/reconstruct', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'x-openrouter-key': apiKey } : {}) },
         body: JSON.stringify({ photos: photos.map(({ name, dataUrl }) => ({ name, dataUrl })), dimensions: { width, depth, height }, mode }),
       })
       const payload = await response.json().catch(() => ({}))
