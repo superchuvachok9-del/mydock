@@ -1,0 +1,102 @@
+import { useState, useRef } from 'react'
+import { Canvas } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
+import { buildObject, normalize, defaults, type Spec, type Category } from './objectGenerator'
+import './objectPanel.css'
+
+type Props = {onClose:()=>void; onAdd:(spec:Spec)=>void}
+const cache = new Map<string,Record<string,unknown>>()
+async function readImage(file:File):Promise<string>{
+  const bitmap=await createImageBitmap(file)
+  const scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height))
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale)); canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+  const ctx=canvas.getContext('2d')
+  if(!ctx){bitmap.close();throw new Error('Image processing unavailable.')}
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close()
+  return canvas.toDataURL('image/jpeg',0.82)
+}
+function Preview({spec}:{spec:Spec}){
+  const parts=buildObject(spec,1,'preview')
+  const distance=Math.max(spec.width,spec.depth,spec.height)/1000
+  return <Canvas camera={{position:[distance*1.25,distance*0.95,distance*1.4],fov:42}} style={{height:260,background:'#eef1f5'}}>
+    <ambientLight intensity={1.2}/><directionalLight position={[4,7,5]} intensity={2}/>
+    {parts.map(p=><mesh key={p.id} position={p.position.map(v=>v/1000) as [number,number,number]} scale={p.size.map(v=>v/1000) as [number,number,number]}>
+      <boxGeometry args={[1,1,1]}/><meshStandardMaterial color={p.color}/>
+    </mesh>)}
+    <OrbitControls target={[0,spec.height/2000,0]} makeDefault/>
+  </Canvas>
+}
+export default function ObjectPanel({onClose,onAdd}:Props){
+  const [prompt,setPrompt]=useState('')
+  const [image,setImage]=useState('')
+  const [dims,setDims]=useState({width:'',depth:'',height:''})
+  const [spec,setSpec]=useState<Spec|null>(null)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [usage,setUsage]=useState('')
+  const fileRef=useRef<HTMLInputElement>(null)
+  const abort=useRef<AbortController|null>(null)
+  const close=()=>{abort.current?.abort();onClose()}
+  const overrides=()=>{
+    const result:Partial<Record<'width'|'depth'|'height',number>>={}
+    for(const k of ['width','depth','height'] as const) if(dims[k].trim()){
+      const n=Number(dims[k].replace(',','.'))*10
+      if(!Number.isFinite(n)||n<50||n>10000) throw new Error('Enter dimensions between 5 and 1000 cm.')
+      result[k]=n
+    }
+    return result
+  }
+  const generate=async(force=false)=>{
+    if(!prompt.trim()||busy)return
+    setError('');setBusy(true)
+    try{
+      const manual=overrides()
+      const key=JSON.stringify([prompt.trim(),image])
+      let raw=force?undefined:cache.get(key)
+      if(!raw){
+        const controller=new AbortController();abort.current=controller
+        const response=await fetch('/api/object',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.trim(),image:image||undefined}),signal:controller.signal})
+        const data=await response.json()
+        if(!response.ok)throw new Error(data.error||'Generation failed.')
+        raw=data.spec
+        if(!raw||typeof raw!=='object')throw new Error('Invalid response.')
+        const next=normalize(raw,manual)
+        cache.set(key,raw);setSpec(next)
+        setUsage(data.usage?.total_tokens ? 'Tokens: '+data.usage.total_tokens : 'One AI request')
+      } else {setSpec(normalize(raw,manual));setUsage('Cached result · no AI request')}
+    }catch(e){if(!(e instanceof DOMException && e.name==='AbortError'))setError(e instanceof Error?e.message:'Generation failed.')}
+    finally{setBusy(false)}
+  }
+  const local=(patch:Partial<Spec>)=>{if(spec)setSpec({...spec,...patch})}
+  return <div className="op-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}>
+    <div className="op-panel" role="dialog" aria-modal="true" aria-label="Generate object">
+      <header><strong>Generate object</strong><button onClick={close}>×</button></header>
+      <p>Describe one object. Optional: attach a photo and enter dimensions.</p>
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={async e=>{
+        const file=e.target.files?.[0];if(!file)return
+        try{setImage(await readImage(file));setSpec(null);setError('')}catch{setError('Could not read image.')}
+        e.target.value=''
+      }}/>
+      <div className="op-row"><button disabled={busy} onClick={()=>fileRef.current?.click()}>{image?'Change photo':'Attach photo'}</button>{image&&<button disabled={busy} onClick={()=>{setImage('');setSpec(null)}}>Remove</button>}</div>
+      {image&&<img className="op-photo" src={image} alt="Reference"/>}
+      <textarea disabled={busy} value={prompt} maxLength={1500} placeholder="Only the wooden chair to the right of the table..." onChange={e=>{setPrompt(e.target.value);setSpec(null)}}/>
+      <small>Optional dimensions · cm (empty = auto)</small>
+      <div className="op-row">{(['width','depth','height'] as const).map(k=><label key={k}>{k}<input type="number" min="5" max="1000" step="any" disabled={busy} value={dims[k]} placeholder="Auto" onChange={e=>{setDims({...dims,[k]:e.target.value});setSpec(null)}}/></label>)}</div>
+      <button disabled={busy||!prompt.trim()} onClick={()=>void generate(false)}>{busy?'Generating…':'Generate / use cache'}</button>
+      {error&&<p role="alert" style={{color:'#e77'}}>{error}</p>}
+      {spec&&<>
+        <small>{usage} · Preview (drag to rotate)</small>
+        <Preview key={spec.category+spec.width+spec.depth+spec.height} spec={spec}/>
+        <div className="op-row">
+          {(['width','depth','height'] as const).map(k=><label key={k}>{k} (cm)<input type="number" min="5" max="1000" step="any" value={spec[k]/10} onChange={e=>{const v=Number(e.target.value)*10;if(v>=50&&v<=10000)local({[k]:v})}}/></label>)}
+        </div>
+        <div className="op-row"><label>Color<input type="color" value={spec.color} onChange={e=>local({color:e.target.value})}/></label>
+          {(spec.category==='wardrobe'||spec.category==='bookcase'||spec.category==='nightstand')&&<label>Shelves<input type="number" min="1" max="10" value={spec.shelves} onChange={e=>local({shelves:Math.max(1,Math.min(10,Number(e.target.value)||1))})}/></label>}
+          {spec.category==='wardrobe'&&<label>Doors<input type="number" min="1" max="6" value={spec.doors} onChange={e=>local({doors:Math.max(1,Math.min(6,Number(e.target.value)||1))})}/></label>}
+        </div>
+        <div className="op-row"><button onClick={()=>void generate(true)} disabled={busy}>Regenerate (AI)</button><button onClick={()=>onAdd(spec)}>Add to scene</button></div>
+      </>}
+    </div>
+  </div>
+}
