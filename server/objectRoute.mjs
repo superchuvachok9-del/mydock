@@ -14,20 +14,20 @@ router.post('/object', async (req,res) => {
   try {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions',{
       method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({model,temperature:0.1,max_tokens:600,reasoning:{max_tokens:128,exclude:true},response_format:{type:'json_object'},messages:[
+      body:JSON.stringify({models:[model,'openrouter/free'],temperature:0.1,max_tokens:600,reasoning:{max_tokens:128,exclude:true},response_format:{type:'json_object'},messages:[
         {role:'system',content:system},
         {role:'user',content:image ? [{type:'text',text:prompt},{type:'image_url',image_url:{url:image}}] : prompt}
       ]}),signal:AbortSignal.timeout(90000)
     })
     const payload = await response.json().catch(()=>({}))
-    if(!response.ok || payload.error) return res.status(response.status===429?429:502).json({error: String(payload.error?.message || 'OpenRouter error '+response.status).slice(0,250)})
+    if(!response.ok || payload.error) return res.status(response.status===429?429:502).json({error:String(payload.error?.message || 'OpenRouter error '+response.status).slice(0,250)})
     const raw = payload.choices?.[0]?.message?.content
     if(typeof raw !== 'string') throw new Error('Empty AI response.')
     const start=raw.indexOf('{'), end=raw.lastIndexOf('}')
     if(start<0 || end<=start) throw new Error('Invalid AI response. Try again manually.')
     const spec=JSON.parse(raw.slice(start,end+1))
     if(!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Invalid object description.')
-    res.json({spec,usage:payload.usage || null})
+    res.json({spec,model:payload.model || model,usage:payload.usage || null})
   } catch(e) {res.status(502).json({error:String(e.message || 'Generation failed.').slice(0,250)})}
 })
 export default router
