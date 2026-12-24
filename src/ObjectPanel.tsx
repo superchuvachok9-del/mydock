@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
-import { buildObject, normalize, defaults, type Spec, type Category } from './objectGenerator'
+import { buildObject, normalize, type Spec } from './objectGenerator'
 import './objectPanel.css'
 
 type Props = {onClose:()=>void; onAdd:(spec:Spec)=>void}
