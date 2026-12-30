@@ -4,7 +4,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoPath = (Resolve-Path -LiteralPath $RepoPath).Path
-$ExpectedOrigin = 'https://github.com/superchuvachok9-del/mydock.git'
 
 if (-not (Test-Path -LiteralPath (Join-Path $RepoPath '.git'))) {
   throw "Папка не является Git-репозиторием: $RepoPath"
@@ -14,7 +13,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js не
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw 'npm не найден.' }
 
 $origin = (& git -C $RepoPath remote get-url origin 2>&1 | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $origin -notmatch '(^https://github\.com/superchuvachok9-del/mydock\.git$|^git@github\.com:superchuvachok9-del/mydock\.git$)') {
+if ($LASTEXITCODE -ne 0 -or $origin -notmatch '(^https://github\.com/superchuvachok9-del/mydock(\.git)?$|^git@github\.com:superchuvachok9-del/mydock(\.git)?$)') {
   throw "Неожиданный origin: $origin. Установка остановлена."
 }
 $branch = (& git -C $RepoPath branch --show-current 2>&1 | Out-String).Trim()
