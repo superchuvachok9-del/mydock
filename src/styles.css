@@ -388,3 +388,114 @@ button{color:inherit}
 .object-folder-heading{transition:background .12s,outline-color .12s}
 .object-folder-heading:hover{background:rgba(105,125,105,.16)}
 .object-drop-root{margin:8px 2px 3px;padding:9px 7px;border:1px dashed #cbd2c6;border-radius:5px;color:#92998d;text-align:center;font-size:9px}
+
+
+/* ROOMCRAFT — compact minimal interface */
+.studio-shell{
+  --ui-bg:#f5f6f7;
+  --ui-panel:#fbfbfc;
+  --ui-line:#e9ebee;
+  --ui-muted:#87909b;
+  --ui-text:#303944;
+  background:var(--ui-bg);
+  color:var(--ui-text);
+}
+.studio-shell .topbar{
+  height:52px;
+  padding:0 16px;
+  gap:20px;
+  border-bottom-color:var(--ui-line);
+  box-shadow:none;
+}
+.studio-shell .brand{min-width:166px;font-size:12px;letter-spacing:1.2px;gap:8px}
+.studio-shell .brand-mark{width:26px;height:26px;border-radius:7px}
+.studio-shell .project-name{font-size:12px;gap:7px}
+.studio-shell .project-title-input{font-size:12px;width:132px}
+.studio-shell .top-actions{gap:5px}
+.studio-shell .icon-button{width:29px;height:29px}
+.studio-shell .subtle-button,.studio-shell .primary-button{height:30px;padding:0 10px;font-size:11px;border-radius:6px}
+.studio-shell .workspace{grid-template-columns:224px minmax(380px,1fr) 258px}
+.studio-left,.studio-right{background:#fcfcfd}
+.studio-left{border-right-color:var(--ui-line)}
+.studio-right{border-left-color:var(--ui-line)}
+.studio-shell .sidebar-tabs{height:43px;padding:5px 9px 0;gap:3px}
+.studio-shell .sidebar-tabs button{font-size:10px;gap:5px;border-radius:5px 5px 0 0}
+.studio-shell .studio-section{padding:14px 12px 13px}
+.studio-shell .section-heading{margin-bottom:9px}
+.studio-shell .section-heading>span:first-child{font-size:9px;letter-spacing:.85px}
+.studio-shell .section-hint{font-size:9px}
+.studio-shell .primitive-grid{gap:6px}
+.studio-shell .primitive-button{height:57px;gap:5px;border-radius:7px;font-size:10px;box-shadow:none}
+.studio-shell .primitive-button svg{width:17px;height:17px}
+.studio-shell .import-model-button{min-height:44px;margin-top:8px;padding:6px 9px;border-radius:7px;gap:8px}
+.studio-shell .import-model-button b{font-size:10px}
+.studio-shell .import-model-button small{font-size:8px}
+.studio-shell .panel-heading{height:40px;padding:0 13px;font-size:9px;letter-spacing:.9px}
+.studio-shell .object-list{padding:0 7px 9px}
+.studio-shell .object-row-wrap{margin:1px 0;border-radius:5px}
+.studio-shell .object-row{height:32px;padding:0 7px;gap:6px;border-radius:5px}
+.studio-shell .object-drag-grip{font-size:11px;opacity:.5}
+.studio-shell .object-icon{width:19px;height:19px}
+.studio-shell .object-icon svg{width:13px;height:13px}
+.studio-shell .object-name{font-size:10px}
+.studio-shell .object-type{font-size:8px}
+.studio-shell .object-folder-heading{min-height:29px;font-size:10px}
+.studio-shell .left-footer{height:34px;padding:0 12px;font-size:9px}
+.studio-shell .viewport-toolbar{top:12px;left:13px;right:13px}
+.studio-shell .mode-switch,.studio-shell .viewport-tools{padding:3px;border-radius:7px;box-shadow:0 2px 8px #25364a08}
+.studio-shell .mode-switch button{height:27px;padding:0 8px;font-size:9px;gap:5px}
+.studio-shell .mode-switch button svg{width:13px;height:13px}
+.studio-shell .space-toggle{height:25px;padding:0 7px;font-size:8px}
+.studio-shell .camera-presets{padding:0 2px;gap:0}
+.studio-shell .camera-presets button{height:23px;min-width:25px;font-size:8px}
+.studio-shell .snap-control{height:25px;padding:0 5px;font-size:9px}
+.studio-shell .snap-control select{font-size:9px;max-width:57px}
+.studio-shell .viewport-tools .icon-button{width:25px;height:25px}
+.studio-shell .viewport-tools .icon-button svg{width:14px;height:14px}
+.studio-shell .view-cube{right:15px;top:72px;min-width:58px;height:51px;padding:4px 6px}
+.studio-shell .cube-center{font-size:12px}
+.studio-shell .viewport-hint{bottom:14px;padding:7px 10px;font-size:8px;gap:6px;border-radius:7px;box-shadow:none}
+.studio-shell .coordinate-readout{bottom:16px;left:14px;font-size:8px;gap:7px}
+.studio-shell .inspector-header{height:59px;padding:0 13px}
+.studio-shell .inspector-header h2{font-size:12px;margin-top:3px}
+.studio-shell .eyebrow{font-size:8px;letter-spacing:.9px}
+.studio-shell .tiny-icon{width:25px;height:25px}
+.studio-shell .property-section{padding:13px 13px 12px}
+.studio-shell .property-title{font-size:8px;letter-spacing:.85px;margin-bottom:9px}
+.studio-shell .field-row{height:31px;margin-top:4px}
+.studio-shell .field-row>span,.studio-shell .color-row>span,.studio-shell .meta-row>span{font-size:9px}
+.studio-shell .number-field{height:27px;width:128px;border-radius:5px}
+.studio-shell .number-field input{font-size:10px}
+.studio-shell .number-field small{font-size:8px}
+.studio-shell .name-field{gap:4px;margin-bottom:9px}
+.studio-shell .name-field>span{font-size:9px}
+.studio-shell .name-field input{height:28px;padding:0 8px;font-size:10px;border-radius:5px}
+.studio-shell .meta-row{min-height:21px}
+.studio-shell .meta-row b{font-size:9px}
+.studio-shell .unit-toggle{padding:1px}
+.studio-shell .unit-toggle button{padding:2px 6px;font-size:8px}
+.studio-shell .color-row input{width:29px;height:21px}
+.studio-shell .wide-action{height:29px;font-size:9px;border-radius:5px}
+.studio-shell .inspector-empty{padding:28px 18px}
+.studio-shell .inspector-empty p{font-size:10px}
+.studio-shell .inspector-bottom{height:34px;padding:0 13px;font-size:9px}
+.studio-shell .room-preset-grid{gap:6px}
+.studio-shell .room-preset{min-height:94px;padding:7px;border-radius:7px;gap:3px}
+.studio-shell .room-thumb{height:34px}
+.studio-shell .room-preset b{font-size:9px}
+.studio-shell .room-preset small{font-size:8px}
+.studio-shell .room-dim-heading{margin-top:17px}
+.studio-shell .room-field{height:33px}
+.studio-shell .room-field span{font-size:9px}
+.studio-shell .room-number{height:26px;width:91px}
+.studio-shell .room-number input{font-size:9px}
+.studio-shell .room-tip{margin-top:10px;padding:8px;font-size:8px}
+.studio-shell .statusbar{height:25px;padding:0 12px;gap:14px;font-size:8px}
+.studio-shell .photos-intro{font-size:9px;margin-bottom:10px}
+.studio-shell .photo-upload-button{min-height:40px;border-radius:7px}
+.studio-shell .photo-upload-button b{font-size:10px}
+.studio-shell .photo-upload-button small{font-size:8px}
+@media(max-width:1120px){
+  .studio-shell .workspace{grid-template-columns:205px minmax(340px,1fr) 238px}
+  .studio-shell .number-field{width:116px}
+}
